@@ -1,0 +1,35 @@
+# CI for this fork. The inherited workflows are gated to anomalyco/blood.
+name: plasma
+
+on:
+  pull_request:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            seed: linux-x86_64
+          - runner: macos-15
+            seed: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      BASE_REF: origin/${{ github.base_ref || 'dev' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - run: bash .github/release/seed.sh ${{ matrix.seed }}
+      - run: blood load --stage-only .
+      - run: blood check compiler/
+      - run: blood-dev kaizen --strict
+      - run: blood test compiler/codegen/target_profile_tests.blood compiler/drive_core/target_tests.blood compiler/drive_core/toolchain/horizon_link_tests.blood
