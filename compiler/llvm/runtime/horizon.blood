@@ -1,0 +1,71 @@
+/// The Nintendo 3DS half of the runtime unit: what newlib and libctru leave for the program.
+namespace compiler;
+
+/// Appends the 3DS definitions to a runtime unit.
+///
+/// - `posix_memalign`, which newlib lacks, over `memalign`.
+/// - `__stacksize__`, raising libctru's 32 KiB default main stack to 1 MiB.
+/// - A constructor that opens a text console on the top screen, and an exit hook that keeps it
+///   visible until START. A program that drives the screen itself will need to turn both off once
+///   `std` has a 3DS platform layer.
+pub fn push_horizon_runtime(mut out: str) {
+    out.push(r#"@__stacksize__ = global i32 1048576, align 4
+
+declare ptr @memalign(i32, i32) nounwind
+declare i32 @atexit(ptr) nounwind
+declare void @gfxInitDefault() nounwind
+declare ptr @consoleInit(i32, ptr) nounwind
+declare zeroext i1 @aptMainLoop() nounwind
+declare void @hidScanInput() nounwind
+declare i32 @hidKeysDown() nounwind
+declare void @gfxFlushBuffers() nounwind
+declare void @gfxSwapBuffers() nounwind
+declare void @gspWaitForEvent(i32, i1 zeroext) nounwind
+declare void @gfxExit() nounwind
+
+define i32 @posix_memalign(ptr %out, i32 %align, i32 %size) nounwind {
+entry:
+  %p = call ptr @memalign(i32 %align, i32 %size)
+  %failed = icmp eq ptr %p, null
+  br i1 %failed, label %nomem, label %ok
+ok:
+  store ptr %p, ptr %out, align 4
+  ret i32 0
+nomem:
+  ret i32 12
+}
+
+define internal void @__blood_3ds_wait_for_start() nounwind {
+entry:
+  br label %loop
+loop:
+  %running = call zeroext i1 @aptMainLoop()
+  br i1 %running, label %poll, label %done
+poll:
+  call void @hidScanInput()
+  %keys = call i32 @hidKeysDown()
+  %start = and i32 %keys, 8
+  %pressed = icmp ne i32 %start, 0
+  br i1 %pressed, label %done, label %frame
+frame:
+  call void @gfxFlushBuffers()
+  call void @gfxSwapBuffers()
+  call void @gspWaitForEvent(i32 2, i1 zeroext true)
+  br label %loop
+done:
+  call void @gfxExit()
+  ret void
+}
+
+define internal void @__blood_3ds_init() nounwind {
+entry:
+  call void @gfxInitDefault()
+  %console = call ptr @consoleInit(i32 0, ptr null)
+  %registered = call i32 @atexit(ptr @__blood_3ds_wait_for_start)
+  ret void
+}
+
+@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @__blood_3ds_init, ptr null }]
+
+"#)
+}

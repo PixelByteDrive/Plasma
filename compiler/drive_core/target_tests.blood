@@ -74,6 +74,7 @@ priv fn target_test_cases() -> Vec<TargetSpecCase> {
             triple: "arm64-apple-watchos10.4-simulator",
         },
         TargetSpecCase { target: ANDROID_ARM64, llvm_target: compiler.LlvmTarget.Aarch64Android, arch: compiler.TargetArch.Aarch64, os: compiler.TargetOsKind.Android, obj_format: compiler.ObjFormat.Elf, env: compiler.ParsedEnv.Android, short: "android-arm64", triple: "aarch64-unknown-linux-android28" },
+        TargetSpecCase { target: N3DS, llvm_target: compiler.LlvmTarget.Armv6kHorizon, arch: compiler.TargetArch.Arm, os: compiler.TargetOsKind.Horizon, obj_format: compiler.ObjFormat.Elf, env: compiler.ParsedEnv.Newlib, short: "3ds", triple: "armv6k-none-eabihf" },
     ]
 }
 

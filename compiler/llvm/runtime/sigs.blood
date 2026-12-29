@@ -396,6 +396,18 @@ pub fn target_setjmp_abi(t: LlvmTarget) -> TargetSetjmpAbi {
             jmp_buf_bytes: 256,
             jmp_buf_align: 16,
         }
+        // newlib exports `setjmp`/`longjmp`; 256 B over-covers its ARM `jmp_buf`.
+        LlvmTarget.Armv6kHorizon => TargetSetjmpAbi {
+            setjmp_sym: "setjmp",
+            longjmp_sym: "longjmp",
+            setjmp_decl: "declare i32 @setjmp(ptr) returns_twice nounwind",
+            longjmp_decl: "declare void @longjmp(ptr, i32) noreturn nounwind",
+            frame_intrinsic_sym: .None,
+            frame_intrinsic_decl: .None,
+            frame_call_ir: .None,
+            jmp_buf_bytes: 256,
+            jmp_buf_align: 8,
+        }
         LlvmTarget.Aarch64Windows => TargetSetjmpAbi {
             setjmp_sym: "_setjmpex",
             longjmp_sym: "longjmp",

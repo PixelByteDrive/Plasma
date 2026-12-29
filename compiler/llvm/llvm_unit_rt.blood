@@ -379,6 +379,14 @@ priv fn write_unit_runtime(rt: RtInput, image: CrashImage) -> str fails { BodyGa
     } else if target is LlvmTarget.Wasm32Wasi {
         // Define write before the stderr helper would declare it as an external.
         push_wasi_stdio(mut out)
+    } else if target is LlvmTarget.Armv6kHorizon {
+        // [[push_horizon_runtime]] defines `posix_memalign`, so it is not declared here.
+        push_c_decls(
+            mut decls,
+            ["printf", "dprintf", "fflush", "_exit", "malloc", "free", "write", target_errno_fn(target)],
+            target,
+        )
+        decls.push(external_global_row("@environ", "@environ = external global ptr"))
     } else {
         push_c_decls(
             mut decls,
@@ -405,6 +413,7 @@ priv fn write_unit_runtime(rt: RtInput, image: CrashImage) -> str fails { BodyGa
     sort_and_dedup(mut decls)?
     push_rows_text(mut out, decls)
     out.push("\n")
+    if target is LlvmTarget.Armv6kHorizon { push_horizon_runtime(mut out) }
     if image is CrashImage.Executable {
         // A crash during initializers can still walk the provider itself.
         // The entry bridge installs the executable before any user call.
