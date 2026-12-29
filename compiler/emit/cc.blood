@@ -77,7 +77,8 @@ priv fn cc_pre_target_flags_resolved(purpose: blood.drive_core.EmitPurpose, targ
     let out = emit_cc_flags_for_resolved(purpose, target, resolved, lto)
     if cc_target_resolved(target) is Option.Some { value: pt } {
         for f in target_forward_flags(pt.profile()) { out.push(f.clone()) }
-        if pt.is_elf() { out.push("-fPIC") }
+        // The 3dsx format cannot relocate a GOT, so the 3DS takes static code.
+        if pt.is_elf() && !pt.is_horizon() { out.push("-fPIC") }
     }
     out
 }
@@ -100,7 +101,7 @@ priv fn cc_identity_flags_resolved(purpose: blood.drive_core.EmitPurpose, target
 /// (`-ffile-compilation-dir=.`, `-fdebug-compilation-dir=.`); Windows targets also pin dynamic
 /// UCRT (`-fms-runtime-lib=dll`), and COFF targets zero COFF timestamps
 /// (`-mno-incremental-linker-compatible`).
-/// ELF targets keep `-fPIC` so `RtMode.Library`, `RtMode.Shared`, `RtMode.Resident`, and unflagged
+/// Except on the 3DS (see [[HORIZON_FORWARD_FLAGS]]), /// ELF targets keep `-fPIC` so `RtMode.Library`, `RtMode.Shared`, `RtMode.Resident`, and unflagged
 /// `GlueShard`/`ConstShard` objects remain non-PIE PIC and can enter a dylib; `RtMode.Program` and
 /// `RtMode.HostExport` `FnShard` and runtime IR also emit `PIE Level = 2` (see
 /// [[compiler.shard_add_elf_pie_flags]]), are keyed separately by `rt_mode` and IR digest, and
