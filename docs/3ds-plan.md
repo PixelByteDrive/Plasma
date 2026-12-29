@@ -25,7 +25,6 @@ shipped keys or firmware.
 - libctru is C, not C++ (about 39k lines of source and 22k of headers).
 - A seed compiler exists for macOS arm64, pinned in `.github/release/seed.json`.
 - CI jobs run only on `anomalyco/blood`, so this fork currently has no CI.
-- The local machine has no `blood`, devkitPro or 3DS emulator installed.
 
 Order of work: phase 0, then 2 and 3 (hello world), then phase 1, then the rest.
 
@@ -154,3 +153,10 @@ Until then devkitARM is a required dependency.
    documentation, not translated.
 3. `3dsx_crt0.s` and `3dsx.ld` are MPL-2.0. A port of them stays MPL-2.0.
 4. All apps but `bdev`, and `site/`, are removed.
+   So are `examples/`, `bench/`, the translated READMEs and the server and desktop packages.
+5. A 3DS program asks for a text console through `std`. The automatic console in the
+   runtime is temporary.
+6. The project is Plasma, a Blood fork. The language, the `blood` command and `.blood`
+   files keep their names.
+7. Agents may push branches, open pull requests into `dev`, copy the seed into this
+   fork's releases and enable CI. The owner merges.
