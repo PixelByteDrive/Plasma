@@ -18,7 +18,8 @@ jobs:
         include:
           - runner: ubuntu-24.04
             seed: linux-x86_64
-          - runner: macos-26
+          # Set the MACOS_RUNNER repository variable to use a self-hosted runner.
+          - runner: ${{ vars.MACOS_RUNNER || 'macos-26' }}
             seed: macos-arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
