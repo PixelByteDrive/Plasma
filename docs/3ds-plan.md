@@ -1,6 +1,6 @@
 # Plasma: Blood for the Nintendo 3DS
 
-Status: in progress. A hand-linked hello world runs in Azahar; CI and the full gates are not done. Survey date: 2026-12-28. Findings come from reading code
+Status: in progress. Programs built by `blood build` run in Azahar, and CI builds a `.3dsx`; none has run on a 3DS. Survey date: 2026-12-28. Findings come from reading code
 and upstream sources; nothing has been built or run.
 
 ## Goal
