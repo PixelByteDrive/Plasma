@@ -74,8 +74,7 @@ CI pins the official Docker Hub image `binsec/binsec:0.11.2` by digest
 (`sha256:09b9e4387d108777ded752dbb6ba3887dff2126656563c03db8c464e55bcd819`, Ubuntu 24.04.4 LTS,
 commit `dfe4739`), which bundles `unisim_archisec` and the native Bitwuzla C binding
 (`-smt-solver bitwuzla:native`) with zero OCaml compilation on CI runners. `check-spec` enforces
-exact digest parity across `src/spec.blood`, `.github/workflows/crypto-binsec.yml`, and
-`.github/workflows/compiler-release.yml`. `blood-binsec` also works with native `binsec`.
+exact digest parity across `src/spec.blood` and `.github/workflows/crypto-binsec.yml`. `blood-binsec` also works with native `binsec`.
 
 ## Layout
 
@@ -126,18 +125,6 @@ pass it through to `run` to record the matching metadata).
 
 - `.github/workflows/crypto-binsec.yml` — builds the driver in a disposable workspace against the checkout's `std` with the pinned Linux seed; runs on path-filtered `push` to `dev` and `pull_request` (see `on.push.paths` and `on.pull_request.paths` in the workflow for the exact filters), and on manual
   `workflow_dispatch` (optional `target` and `blood_lto`).
-- `.github/workflows/compiler-release.yml` — shards the `BINSEC/Rel` gate across 6 parallel
-  `crypto-binsec-shard` jobs (`--shard K/6`, overlapping `docker pull` with the harness build)
-  after `build` using the newly built, digest-verified shipping Linux `blood` compiler, then runs
-  the `crypto-binsec` aggregator to verify every target in `targets.tsv` passed disjointly (with
-  all 4 required negative controls passing on every shard) before `release` and `publish` proceed.
-  Only in a verified private repository owned by `anomalyco` (never on `anomalyco/blood`,
-  non-private repositories, or forks), on `0.0.x` seed-only cuts and non-release check runs
-  (never on public releases or non-seed publishes), `plan` may skip
-  `BINSEC/Rel` when the executing workflow and the full compiler/stdlib/TLS/harness/release build
-  closure match the latest executed green `dev` `compiler-release.yml` receipt by Git tree/blob
-  OID (failing closed to a full run on any lookup error, ambiguity, or mismatch; pass
-  `force_binsec=true` to override).
 
 ## Reading a leak report
 

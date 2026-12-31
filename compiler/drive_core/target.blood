@@ -55,10 +55,13 @@ pub const WASM32_WASI: Target = Target { spec: compiler.TargetSpec.wasm32(.WasiP
 /// ARM64 Android, API 28+ (Bionic libc).
 pub const ANDROID_ARM64: Target = Target { spec: .Android }
 
+/// Nintendo 3DS homebrew (ARM11 MPCore, hard float, newlib).
+pub const N3DS: Target = Target { spec: .N3ds }
+
 /// Why `Target.parse` rejected its text: it names no target Blood builds for.
 @derive(std.Eq, std.Show)
 pub enum TargetInvalid {
-    /// `text` is neither one of the eighteen short names nor a triple of a supported target.
+    /// `text` is neither one of the nineteen short names nor a triple of a supported target.
     Unrecognized { text: str },
 }
 
