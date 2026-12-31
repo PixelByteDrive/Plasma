@@ -1,4 +1,4 @@
-# CI for this fork. The inherited workflows are gated to anomalyco/blood.
+# CI for this fork.
 name: plasma
 
 on:
@@ -32,5 +32,6 @@ jobs:
       - run: bash .github/release/seed.sh ${{ matrix.seed }}
       - run: blood load --stage-only .
       - run: blood check compiler/
+      - run: blood-dev ci ratchet-diff --base "$BASE_REF" --ratchet lint --scope std --scope compiler --include-advice
       - run: blood-dev kaizen --strict
       - run: blood test compiler/codegen/target_profile_tests.blood compiler/drive_core/target_tests.blood compiler/drive_core/toolchain/horizon_link_tests.blood
