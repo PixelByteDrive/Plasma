@@ -71,7 +71,7 @@ See [editors/textmate/README.md](./textmate/README.md) for how to package it as 
 
 Whenever the grammar changes:
 
-1. Merge the change to `dev`. The `.github/workflows/sync-tree-sitter.yml` workflow regenerates `src/parser.c` and pushes the updated grammar to `https://github.com/anomalyco/tree-sitter-blood` (or regenerate locally with `npx tree-sitter generate` and update the mirror manually if needed).
+1. Merge the change to `dev`. Regenerate `src/parser.c` with `npx tree-sitter generate` and push it to the grammar mirror that `extension.toml` names.
 2. In a follow-up commit, bump `rev` in `editors/zed/extension.toml` to that new 40-character commit SHA.
 
 To test locally in Zed:

@@ -10,7 +10,6 @@ on:
       - "workspace.blood"
       - "tools/binsec/**"
       - ".github/workflows/crypto-binsec.yml"
-      - ".github/workflows/compiler-release.yml"
       - ".github/release/seed.json"
       - ".github/release/seed.sh"
       - ".github/release/lib.sh"

@@ -101,11 +101,6 @@ markers, or any unexpected/new error still fail the run).
 - **`.github/workflows/crypto-ctgrind.yml`** — fast single-config check (`x86-64-v3`, `lto=off`)
   built — including the driver's own `lint-driver` and `test-driver` checks — in a disposable workspace against the checkout's `std` with the pinned Linux seed on path-filtered `push` to `dev` and `pull_request` (see `on.push.paths` and `on.pull_request.paths` in the workflow for the exact filters), and
   `workflow_dispatch` (selectable `blood_cpu` and `blood_lto`).
-- **`.github/workflows/compiler-release.yml`** — release-only `crypto-ctgrind` 2×3 matrix
-  (`cpu: [x86-64-v3, generic]` × `lto: [off, thin, full]`) running against the **newly built shipping
-  Linux compiler archive** (verified against `needs.build.outputs.{manifest_digest,archive_sha256}`
-  and `SHA256SUMS.txt` before unpacking, with `contents: read` and no secrets, environment, or
-  caches). Gates both `release` and `publish`.
 
 ## Runtime Flags
 
@@ -141,8 +136,7 @@ manifest's compiler flags (no ARM64 sysroot or linker required), disassembles ev
   passed on `--cpu generic` with the updated shipping compiler (`lto=off` and `lto=full`, included
   in `v0.0.9+`); the fail-closed set was later expanded to 33 suites.
   `crypto-ctgrind.yml` runs fast `x86-64-v3` / `lto=off` by default (with `workflow_dispatch`
-  selectable CPU/LTO), while `compiler-release.yml` gates both `x86-64-v3` and `generic` against
-  the newly built compiler.
+  selectable CPU/LTO).
 - **Single-bit declassification & pre-existing `pkg/tls` findings:** `aes_gcm_open`,
   `chacha20_poly1305_open`, and `x25519_shared`/`x25519_shared_into` intentionally branch once on
   `ct_eq` (tag validity) or `ct_is_zero_u64` (low-order point). Without production declassification

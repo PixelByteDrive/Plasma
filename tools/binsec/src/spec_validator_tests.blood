@@ -168,7 +168,6 @@ test "load_validated_spec retains validated script text across later disk edits 
         write_text_atomic(std.path.join(hdir, "main.blood"), main_b)?
         let wf = "env:\n  BINSEC_IMAGE: $DEFAULT_BINSEC_IMAGE\n"
         write_text_atomic(std.path.join(wdir, "crypto-binsec.yml"), wf)?
-        write_text_atomic(std.path.join(wdir, "compiler-release.yml"), wf)?
 
         let spec = load_validated_spec(root)?
         assert spec.targets.len() == 4 && spec.target_inis.len() == 4
