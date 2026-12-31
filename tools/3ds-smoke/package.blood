@@ -1,0 +1,5 @@
+/// `smoke3ds`: the smallest program CI links into a `.3dsx`.
+Package {
+    name: "smoke3ds"
+    entry: "smoke3ds.main"
+}

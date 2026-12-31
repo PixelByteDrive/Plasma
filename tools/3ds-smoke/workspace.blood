@@ -1,0 +1,2 @@
+/// Built by CI with the 3DS target, outside the compiler's bootstrap workspace.
+Workspace { members: ["."] }
