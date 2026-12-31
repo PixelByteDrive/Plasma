@@ -28,6 +28,16 @@ priv fn rt_singleton_tls_word(mode: RtMode, target: LlvmTarget, tls: bool) -> st
     if !tls { "" } else { "${rt_tls_model(mode, target)} " }
 }
 
+/// The most alignment a per-thread variable may ask for on the 3DS. libctru puts a thread's TLS
+/// data 8 bytes past its thread pointer, which is where the linker expects it only up to 8. With
+/// more, every access is shifted and a new thread's setup writes past its allocation.
+priv const HORIZON_MAX_TLS_ALIGN: u64 = 8
+
+/// The alignment `row`'s singleton is declared and defined with on `target`.
+priv fn rt_singleton_align(target: LlvmTarget, row: RtSingletonRow) -> u64 {
+    if target is LlvmTarget.Armv6kHorizon && row.tls && row.align > HORIZON_MAX_TLS_ALIGN { HORIZON_MAX_TLS_ALIGN } else { row.align }
+}
+
 /// A unit's own declaration for the singleton `s` it reads, at `mode` on `target`. The runtime
 /// unit defines each singleton strongly (`rt_singletons_defined_for`), so every generated unit
 /// emits an `external` declaration (with `dso_local` when linked into the same image, avoiding
@@ -41,10 +51,11 @@ pub fn rt_cell_global_for(mode: RtMode, target: LlvmTarget, s: RtSingleton) -> s
     let tl = rt_singleton_tls_word(mode, target, row.tls)
     let head = "${row.sym} = "
     let tail = "global [${row.bytes} x i8]"
+    let al = rt_singleton_align(target, row)
     if mode is RtMode.Shared || target_is_wasm(target) {
-        "${head}external ${tl}${tail}, align ${row.align}\n"
+        "${head}external ${tl}${tail}, align $al\n"
     } else {
-        "${head}external dso_local ${tl}${tail}, align ${row.align}\n"
+        "${head}external dso_local ${tl}${tail}, align $al\n"
     }
 }
 
@@ -73,7 +84,7 @@ pub fn rt_singletons_defined_for(mode: RtMode, link: str, target: LlvmTarget) ->
     for s in [RtSingleton.Root, RtSingleton.Tls, RtSingleton.Tid] {
         let row = rt_singleton(s)
         let tl: str = rt_singleton_tls_word(mode, target, row.tls)
-        out.push("${row.sym} = ${vis}${tl}global [${row.bytes} x i8] zeroinitializer, align ${row.align}\n")
+        out.push("${row.sym} = ${vis}${tl}global [${row.bytes} x i8] zeroinitializer, align ${rt_singleton_align(target, row)}\n")
     }
     out
 }
