@@ -47,3 +47,18 @@ jobs:
         run: |
           "$RUNNER_TEMP/blood-3ds" build --target 3ds -o "$RUNNER_TEMP/smoke.3dsx"
           test "$(head -c 4 "$RUNNER_TEMP/smoke.3dsx")" = 3DSX
+      # Temporary: find which objects lack the hard-float tag.
+      - if: failure()
+        run: |
+          clang --version | head -1
+          ldconfig -p | grep -i libllvm || true
+          bin=$DEVKITPRO/devkitARM/bin/arm-none-eabi
+          for o in ~/.cache/blood/objs/*.o; do
+            "$bin-readelf" -h "$o" | grep -q 'Machine:.*ARM' || continue
+            "$bin-readelf" -A "$o" | grep -q Tag_ABI_VFP_args && continue
+            echo "== $o"
+            "$bin-readelf" -h "$o" | grep Flags
+            "$bin-readelf" -A "$o"
+            "$bin-readelf" -p .comment "$o"
+            "$bin-nm" "$o" | head -12
+          done
