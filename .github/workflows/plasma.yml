@@ -35,9 +35,8 @@ jobs:
       DEVKITPRO_IMAGE: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: |
-          docker create --name devkit "$DEVKITPRO_IMAGE"
-          sudo docker cp devkit:/opt/devkitpro "$DEVKITPRO"
+      # Copied from inside the container: `docker cp` rejects the image's out-of-tree symlinks.
+      - run: docker run --rm -v /opt:/host "$DEVKITPRO_IMAGE" cp -a "$DEVKITPRO" /host/
       - run: bash .github/release/seed.sh linux-x86_64
       - run: blood load --stage-only .
       - run: blood build --dev blood.drive.main -o "$RUNNER_TEMP/blood-3ds"
