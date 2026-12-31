@@ -117,9 +117,6 @@ blood build my_lib --emit cdylib --emit-header my_lib.h -o my_lib.dll
   pwsh -File tools/verify/windows-abi/run_proof_windows.ps1 -BloodExe C:\path\to\blood.exe
   ```
 
-- **The whole bootstrap:** run `.github/workflows/windows.yml` with `cold_bootstrap=true`. Its archive is
-  the one a [release](releasing.md#windows) can include.
-
 ## Where the code is
 
 | Area | Where |
