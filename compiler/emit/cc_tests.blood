@@ -9317,3 +9317,11 @@ test "emit_cc_clang_identity_with rejects explicit LTO/PGO on non-Clang driver b
         assert ok_pgo.flags.contains("-fprofile-generate")
     }
 }
+
+test "the 3DS never compiles in process: libLLVM cannot set its float ABI" {
+    provide { std.os.Libc } {
+        let t = blood.drive_core.N3DS.triple()
+        assert !dev_build_in_process_for(t) && !test_build_in_process_for(t)
+        assert !release_build_in_process_with(t, blood.drive_core.LtoMode.Off, blood.drive_core.PgoMode.Off)
+    }
+}
