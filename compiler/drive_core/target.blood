@@ -161,6 +161,11 @@ pub fn Target.is_android(t: Target) -> bool {
     t.os() is compiler.TargetOsKind.Android
 }
 
+/// Whether `t` is the Nintendo 3DS.
+pub fn Target.is_horizon(t: Target) -> bool {
+    t.os() is compiler.TargetOsKind.Horizon
+}
+
 /// The target `text` names: one of the eighteen short names (`macos-arm64`, `wasm32-wasi`,
 /// `ios-arm64`, `ios-sim-arm64`, `maccatalyst-arm64`, `tvos-sim-arm64`, `watchos-arm64`, ...),
 /// one of the three bare WebAssembly spellings (`wasm32`, `wasi`, `wasip1`), or an LLVM triple

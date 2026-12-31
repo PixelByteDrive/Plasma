@@ -1,0 +1,9 @@
+namespace smoke3ds
+
+/// Prints a greeting that needs the heap, so the build links the allocator and console.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let name: str = "3"
+    name.push("DS")
+    std.sys.Stdio.write_out("Hello from Blood on the $name\n")?
+    std.sys.Stdio.write_out("Press START to exit\n")?
+}

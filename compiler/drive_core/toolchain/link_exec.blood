@@ -827,6 +827,7 @@ priv fn link_objects_staged(
     scratch_dir: str,
     started_ns: u64,
 ) -> LinkReceipt needs { std.os.Libc } fails { std.os.Errno, LinkFault } {
+    if plan.target.is_horizon() { return link_horizon_staged(plan, inputs, scratch, started_ns)? }
     if link_is_archive(plan.kind) { return link_static_archive(plan, inputs, resolved_cc, scratch, started_ns)? }
     if link_inputs_refused(inputs) is .Some(bad) {
         fail LinkFault.Cc {

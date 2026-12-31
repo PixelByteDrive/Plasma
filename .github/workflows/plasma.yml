@@ -1,0 +1,50 @@
+# CI for this fork.
+name: plasma
+
+on:
+  pull_request:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BASE_REF: origin/${{ github.base_ref || 'dev' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - run: bash .github/release/seed.sh linux-x86_64
+      - run: blood load --stage-only .
+      - run: blood check compiler/
+      - run: blood-dev ci ratchet-diff --base "$BASE_REF" --ratchet lint --scope std --scope compiler --include-advice
+      - run: blood-dev kaizen --strict
+      - run: blood test compiler/codegen/target_profile_tests.blood compiler/drive_core/target_tests.blood compiler/drive_core/toolchain/horizon_link_tests.blood
+      - run: blood test -k "libctru's 8-byte TLS alignment" compiler/llvm/llvm_unit_rt_tests.blood
+
+  hello-3dsx:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      DEVKITPRO: /opt/devkitpro
+      DEVKITPRO_IMAGE: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # Copied from inside the container: `docker cp` rejects the image's out-of-tree symlinks.
+      - run: docker run --rm -v /opt:/host "$DEVKITPRO_IMAGE" cp -a "$DEVKITPRO" /host/
+      - run: bash .github/release/seed.sh linux-x86_64
+      - run: blood load --stage-only .
+      - run: blood build --dev blood.drive.main -o "$RUNNER_TEMP/blood-3ds"
+      - run: '"$RUNNER_TEMP/blood-3ds" build --std-store "$RUNNER_TEMP/std-store"'
+      - working-directory: tools/3ds-smoke
+        env:
+          BLOOD_STD_STORE: ${{ runner.temp }}/std-store
+        run: |
+          "$RUNNER_TEMP/blood-3ds" build --target 3ds -o "$RUNNER_TEMP/smoke.3dsx"
+          test "$(head -c 4 "$RUNNER_TEMP/smoke.3dsx")" = 3DSX

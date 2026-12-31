@@ -1,0 +1,67 @@
+/// Nintendo 3DS linking: devkitARM's `gcc` makes the ELF, `3dsxtool` turns it into a `.3dsx`.
+namespace blood.drive_core;
+
+/// Where devkitPro lives when `DEVKITPRO` is unset.
+priv const DEVKITPRO_DEFAULT: str = "/opt/devkitpro"
+
+/// The code generation flags devkitPro builds 3DS code with. The link repeats them so that `gcc`
+/// picks the matching `armv6k/fpu` libraries.
+priv const HORIZON_ARCH_FLAGS: [str; 4] = ["-march=armv6k", "-mtune=mpcore", "-mfloat-abi=hard", "-mtp=soft"]
+
+priv fn devkitpro_root() -> str needs { std.os.Libc } {
+    let set = env_text("DEVKITPRO")
+    if set.trim() == "" { DEVKITPRO_DEFAULT.clone() } else { set }
+}
+
+/// The `gcc` argv that links `objects` and the package's native inputs into `elf`.
+priv fn horizon_gcc_argv(root: str, objects: Vec<str>, inputs: LinkInputs, elf: str) -> Vec<str> {
+    let argv: Vec<str> = [f.clone() for f in HORIZON_ARCH_FLAGS]
+    argv.push("-specs=3dsx.specs")
+    // devkitARM's `crtn.o` carries no stack note; without this `ld` warns on every link.
+    argv.push("-Wl,-z,noexecstack")
+    for o in objects { argv.push(o.clone()) }
+    for o in inputs.native_objs { argv.push(o.clone()) }
+    for d in inputs.lib_dirs { argv.push("-L$d") }
+    argv.push("-L$root/libctru/lib")
+    for l in inputs.libs { argv.push("-l$l") }
+    for f in inputs.ld_flags { argv.push(f.clone()) }
+    argv.push("-lctru")
+    argv.push("-lm")
+    argv.push("-o")
+    argv.push(elf.clone())
+    argv
+}
+
+/// Links `plan` for the 3DS through the staged scratch names, then publishes the `.3dsx`.
+priv fn link_horizon_staged(
+    plan: LinkPlan, inputs: LinkInputs, scratch: LinkScratch, started_ns: u64,
+) -> LinkReceipt needs { std.os.Libc } fails { std.os.Errno, LinkFault } {
+    let at = "link ${plan.out_path}"
+    if !(plan.kind is LinkKind.Executable) {
+        fail LinkFault.Cc { at, exit: 1u32, stderr: "the 3ds target builds only executables (.3dsx)" }
+    }
+    if link_inputs_refused(inputs) is .Some(bad) {
+        fail LinkFault.Cc { at, exit: 1u32, stderr: "refused unsafe link $bad: must be a plain name and not a reserved linker option" }
+    }
+    let root = devkitpro_root()
+    let gcc = "$root/devkitARM/bin/arm-none-eabi-gcc"
+    let tool = "$root/tools/bin/3dsxtool"
+    for need in [gcc.clone(), tool.clone()] {
+        if !host_tool_candidate_executable(need, host_path_style()) {
+            fail LinkFault.Cc { at, exit: 1u32, stderr: "missing $need: install devkitPro's `3ds-dev` group, or set DEVKITPRO" }
+        }
+    }
+    let elf = "${scratch.tmp}.elf"
+    defer { std.os.unlink_quiet(elf) }
+    let link = link_cc_command(gcc, horizon_gcc_argv(root, plan.objects, inputs, elf), false)
+    run_link_command(link, plan.target, plan.out_path)?
+    let convert = link_cc_command(tool, [elf.clone(), scratch.tmp.clone()], false)
+    run_link_command(convert, plan.target, plan.out_path)?
+    link_publish(plan, scratch)?
+    LinkReceipt {
+        bin_path: plan.out_path.clone(),
+        objects: plan.objects.len() + inputs.native_objs.len(),
+        link_ms: (std.rt.monotonic_ns() - started_ns) / 1000000,
+        warnings: [],
+    }
+}

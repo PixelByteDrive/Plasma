@@ -392,8 +392,9 @@ pub fn TargetProfile.spelling(p: TargetProfile) -> str { target_names(p.target).
 /// The canonical LLVM triple for this target (`aarch64-apple-darwin`, `arm64-apple-tvos17.4`, ...).
 pub fn TargetProfile.triple(p: TargetProfile) -> str { target_names(p.target).1 }
 
-/// The default executable suffix (`".exe"`, `".wasm"`, or `""`).
+/// The default executable suffix (`".exe"`, `".wasm"`, `".3dsx"` or `""`).
 pub fn TargetProfile.exe_ext(p: TargetProfile) -> str {
+    if p.os is TargetOsKind.Horizon { return ".3dsx" }
     match p.obj_format {
         ObjFormat.Coff => ".exe",
         ObjFormat.Wasm => ".wasm",
