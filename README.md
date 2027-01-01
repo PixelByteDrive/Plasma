@@ -17,6 +17,7 @@ Plasma is not affiliated with or endorsed by Nintendo, and uses no Nintendo SDK.
 | `blood build --target 3ds` | Produces a `.3dsx` |
 | Running it | Programs run in the Azahar emulator; untested on a 3DS |
 | Calling C (libctru) | Numbers, pointers and C structs by value (tested in the emulator) |
+| Buttons, touch and drawing | [`ctru`](pkg/ctru/README.md) package (tested in the emulator) |
 | `std` files, threads, network | Not supported yet |
 | libctru and SDK tools written in Blood | Planned |
 
