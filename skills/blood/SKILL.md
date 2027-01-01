@@ -112,13 +112,13 @@ tests: std.r#test.TempDir.with_prefix(str)->TempDir needs { std.sys.Env, std.sys
 
 ## Already Exists
 
-Do not hand-roll, even small helpers: add matches with `blood pkg add <name>` to inspect via `show`/`map` (if prompted, add printed `Grant`s, re-run with those flags; `objc`/`jni`: workspace-only `Dep`). Nested pkgs/caps: [packages.md](references/packages.md).
+Do not hand-roll, even small helpers: add matches with `blood pkg add <name>` to inspect via `show`/`map` (if prompted, add printed `Grant`s, re-run with those flags). Nested pkgs/caps: [packages.md](references/packages.md).
 
-- **Common:** retry/backoff/jitter/cron: `schedule` | LRU/TTL/single-flight: `cache` | dotenv+TOML: `config` | rate limit/GCRA: `ratelimit` | pool: `pool` | HTTP/router/OpenAPI/SSE/WS: `http` | SQL: `sql` (`sql.sqlite`/`sql.pg`), `bsqlite`, `pg` | logs/metrics/traces: `log` (`std.Log` sinks), `metrics`, `otel`
+- **Common:** retry/backoff/jitter/cron: `schedule` | LRU/TTL/single-flight: `cache` | dotenv+TOML: `config` | rate limit/GCRA: `ratelimit` | pool: `pool` | logs: `log` (`std.Log` sinks)
 - **In `std`:** `std.Redacted`, `std.SecureMap`, `std.sync.SingleFlight`, `std.tasks`, `std.{tasks,sim}.SimClock`, `std.sys.Clock.{Test,Fixed}`
-- Data: kv redis parquet arrow gguf git bitmap graph sketch trie | Formats: bibtex csv toml yaml xml md pdf svg mermaid binfmt proto cbor msgpack semver html epub jsonschema | Archives: brotli lz4 xz zip tar snappy
-- Net: tls grpc quic jsonrpc jwt mcp s3 | Text: regex diff fuzzy syntax grammar tree_sitter ansi text.font humanize | UI/media: ui tui terminal vt pty image audio flac ffv1 color gpu shader materials motion noise
-- Math/crypto/time: math blas uint kmeans bls crypto kzg merkle secp256k1 time timeline decimal rational | OS/tools: blood_core abi objc jni walk watch verify lua
+- Data: kv bitmap graph sketch trie | Formats: csv toml yaml xml md svg mermaid binfmt proto cbor msgpack semver html | Archives: brotli lz4 xz zip tar snappy
+- Net: jsonrpc jwt | Text: regex diff fuzzy syntax grammar tree_sitter ansi text.font | UI/media: pty image audio flac ffv1 color materials motion noise
+- Math/crypto/time: math uint kmeans bls crypto kzg merkle secp256k1 time timeline decimal rational | OS/tools: blood_core abi git.config walk watch verify lua
 
 ## Crypto and TLS
 

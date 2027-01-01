@@ -2,7 +2,7 @@
 
 Status: normative
 
-Owner of Blood style, layout, naming. See [`language.md`](../skills/blood/references/language.md) (syntax, ownership, layers), [`traps.md`](../skills/blood/references/traps.md) (refusals), [`invariants.md`](invariants.md) (architecture, owners, PR checklist), [`blood-defaults.md`](blood-defaults.md) (defaults, trust), [`guide/ui.md`](guide/ui.md) (UI/TUI).
+Owner of Blood style, layout, naming. See [`language.md`](../skills/blood/references/language.md) (syntax, ownership, layers), [`traps.md`](../skills/blood/references/traps.md) (refusals), [`invariants.md`](invariants.md) (architecture, owners, PR checklist), [`blood-defaults.md`](blood-defaults.md) (defaults, trust).
 
 > (target) marks a locked direction not yet shipped everywhere; call live APIs until migrated (`blood map`).
 
@@ -195,7 +195,7 @@ Default `Options`/`Config` fields (no `pub const DEFAULT_*`); `pub const MAX_*` 
 
 ### Build DSLs from ordinary functions
 
-Same parameter order: builder first, data/options, callback last. Only primitives and public `@inline` `body` forwarders keep manual `open_*`/`begin_*`/`end(move g)`; pair `open_*` with `defer v.end(move g)` (or `end_rich`/`end_memo`), call `body(mut v)` directly, never in a nested closure (avoids `LoopMoveCapture`/`BlockExpand`). Live `pkg/ui`/`pkg/tui`: [`guide/ui.md`](guide/ui.md).
+Same parameter order: builder first, data/options, callback last. Only primitives and public `@inline` `body` forwarders keep manual `open_*`/`begin_*`/`end(move g)`; pair `open_*` with `defer v.end(move g)` (or `end_rich`/`end_memo`), call `body(mut v)` directly, never in a nested closure (avoids `LoopMoveCapture`/`BlockExpand`).
 
 **Planned UI/TUI and native-core (target):** share vocabulary, not engines: unkeyed `row`/`col`/`stack`/`grid` with flattened defaulted `Box` args (`width: .Hug, height: .Hug, align: .Stretch`), required `key` on `scroll`/`list`, `*_keyed` + `v.keyed`/`v.indexed` (no `Box.key`), `v.memo`, full field names (`width`, `height`, `padding`, `background`, `border`, `clip`, `Option<f32>` `max_width`/`max_height`, no `Style.with_*`/`Box.with_*`), split `Style`/`Text`/`Motion`/`Overlay`, headless `Appearance { Dark, Light }`, unified `draw(s, mut v)`/`on(mut s, move msg, mut cmds)`, container modifiers targeting enclosing open container. Native UI core, mobile, `pkg/objc`: symmetric platform surfaces, `std.Flags*` over raw bitmasks, owner methods, no `Objc*` stutter, no trailing mode `bool`s.
 
@@ -203,7 +203,7 @@ Same parameter order: builder first, data/options, callback last. Only primitive
 
 Under `apps/*`, match folder/pkg/binary names (`main` in `main.blood`); derive `cli.Command`, call `cli.report(move u)` for `cli.Usage`, keep `--json` as sole `--format=json` alias. On `blood` verbs (not `apps/*` like `blood-sd`/`bsed`/`btoml`): source-editing verbs preview by default and take `--apply` (plus `--allow-dirty`, `--json`; `blood rewrite`; exception: `blood lint --fix` edits without `--dry-run`); manifest/lock/cache verbs act by default, with `--dry-run` where supported (`pkg add`/`remove`/`update`/`fetch`, `cache prune`; not `pkg lock`). Never both on one verb. `EPIPE`: `std.sys.Process.ignore_sigpipe()` + `std.sys.Stdio.write_out_or_broken_pipe`; SIGPIPE exit: `std.sys.ignore_sigpipe_scoped()` + `guard.reraise()` (broken pipe) or `guard.restore()`. Closed pipes are normal; report other I/O errors.
 
-Keep raw arg bytes for path commands ([`apps/btoml/main.blood`](../apps/btoml/main.blood), [`apps/bdu/main.blood`](../apps/bdu/main.blood)):
+Keep raw arg bytes for path commands:
 
 1. Read `std.os.args_bytes()` in `main`; pass a slice to `exec_raw(raw: [std.bytes.Bytes])` for tests.
 2. Parse `@derive(cli.Command)` via `cli.parse_bytes<T>(std.os.args_bytes())` or `cli.parse_versioned_bytes` (`std.path.OsPath` options, `cli.RawOperand` positionals); manual `cli.Spec`: `cli.matches_bytes` with `cli.ArgOptions { raw_bytes: true }` or `{ raw_pair_value: true }`. Keep `std.path.OsPath` through `std.sys.Fs` `_os` ops (text conversion can merge distinct names).

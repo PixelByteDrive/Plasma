@@ -75,4 +75,4 @@ test "singleflight coalesces" {
 - gRPC (`pkg/grpc`): `Deadline`, `CallOptions.with_timeout_ms`, `with_deadline_unix_ns`.
 - Cache (`pkg/cache`): `Loading<K, V, E>` with `Loading.Config.retry_ns` and `run_refresher`.
 
-See also: `blood guide concurrency`, `blood guide http`, `blood guide testing`.
+See also: `blood guide concurrency`, `blood guide testing`.

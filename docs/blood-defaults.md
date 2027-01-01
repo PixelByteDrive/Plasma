@@ -142,7 +142,7 @@ Those need an `ffi` block.
 
 `pkg/tls` and `pkg/tls/io` implement TLS 1.3 and X.509 validation in Blood, with no outside TLS library.
 They have no TLS 1.2 and don't check whether a certificate was revoked. They are unaudited: see
-[`pkg/tls/README.md`](../pkg/tls/README.md) and the [security policy](../.github/SECURITY.md).
+the [security policy](../.github/SECURITY.md).
 
 ## The prebuilt standard library
 

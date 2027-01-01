@@ -298,21 +298,6 @@ priv fn pkg_link_validate_spec(mut disk: Disk, from: LinkSpec, root: str, dir: s
     (phys_root, phys_dir)
 }
 
-/// The manifest section `os` links beside `ffi.common`. Exhaustive over `TargetOsKind`: Apple app
-/// destinations, Android and WebAssembly have no section of their own.
-priv fn FfiSpec.os_section(ffi: FfiSpec, os: compiler.TargetOsKind) -> Option<view LinkSpec> {
-    match os {
-        .Linux => .Some(ffi.linux)
-        .MacOs => .Some(ffi.macos)
-        .Windows => .Some(ffi.windows)
-        .Ios | .IosSimulator | .MacCatalyst
-        | .Tvos | .TvosSimulator
-        | .VisionOs | .VisionOsSimulator
-        | .WatchOs | .WatchOsSimulator
-        | .Android | .Wasi | .Unknown | .Horizon => .None
-    }
-}
-
 /// Whether a merged `Link` entry belongs to the entry (root) package of an ordinary link.
 /// Only `.Root` contributes `Link.exports` and marks its `NativeUnitGroup` with `is_root`.
 @derive(Copy, Eq)

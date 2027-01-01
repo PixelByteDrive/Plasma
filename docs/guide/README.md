@@ -13,11 +13,7 @@ Offline reference cards in `share/guide/` (`share/blood/guide/` on Windows); wor
 | [`packages`](packages.md) | package.blood, workspace.blood, blood pkg, blood toolchain, and finding Blood's own packages |
 | [`concurrency`](concurrency.md) | Tasks, PoolTasks, scoped parallelism, channels, Mutex, atomics, cancellation |
 | [`resilience`](resilience.md) | pkg/schedule retries and budgets, pkg/ratelimit, pkg/pool, Semaphore, SingleFlight, timeouts |
-| [`http`](http.md) | pkg/http Client, layers, App, Router, @derive(http.Api), SSE, WebSocket, H2/H3, TestServer |
-| [`telemetry`](telemetry.md) | std.Log, spans, pkg/log layers, pkg/metrics, pkg/otel, otel.http, otel.grpc |
 | [`testing`](testing.md) | test blocks, assert, dbg(), TempDir, MemFs, blood test flags, --seeds, pkg/verify |
-| [`ui`](ui.md) | pkg/ui GUI, ui.app, ui.kit widgets, iOS/Android/web hosts, layout lints, tokens |
-| [`tui`](tui.md) | pkg/tui cell UI, tui.kit widgets, TestApp, VList, pkg/terminal |
 | [`perf`](perf.md) | blood profile, blood bench, @budget, @overflow, SIMD, hidden clones, files and sockets |
 | [`ffi`](ffi.md) | Declaring C code, extern service, @export, abi.C, library builds, WebAssembly |
 | [`style`](style.md) | Everyday Prefer/Avoid idioms, package/file layout, visibility, fluent config, build DSLs |
@@ -28,7 +24,7 @@ Offline reference cards in `share/guide/` (`share/blood/guide/` on Windows); wor
 ## Changing a card
 
 1. Edit the card here. [`topics.tsv`](topics.tsv) holds each card's title, summary and size limit; copy a changed summary into the table above.
-2. Put its `blood` code in [`examples_tests.blood`](examples_tests.blood) too, so CI compiles it. Code that needs `pkg/ui` goes in [`guide_tests.blood`](../../pkg/ui/app/guide_tests.blood).
+2. Put its `blood` code in [`examples_tests.blood`](examples_tests.blood) too, so CI compiles it.
 3. Run `blood-dev gen-guide --check` (releases stage expanded cards to `share/guide/`).
 
 `<!-- include: path -->` on its own line pulls in a whole file.

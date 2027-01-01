@@ -39,7 +39,7 @@ priv const LINK_OS_WORDS: [(LinkOs, str); 11] = [
     (.VisionOs, "visionos"),
     (.WatchOs, "watchos"),
     (.Android, "android"),
-    (.Horizon, "3ds"),
+    (.Horizon, "horizon"),
 ]
 
 /// Parse one exact lowercase `Link.target` OS word.
