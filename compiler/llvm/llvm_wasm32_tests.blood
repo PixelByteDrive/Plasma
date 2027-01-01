@@ -1144,6 +1144,66 @@ fn w32_raw_sig(move symbol: str, move params: Vec<CParam>, move ret: CRet, move 
     CSignature { symbol, kind: FfiKind.Plain, params, ret, errno: false, variadic_from, callbacks: [] }
 }
 
+/// A by-value read of register `reg`.
+fn w32_by(reg: u32) -> BirCallArg { BirCallArg.ByValue { reg, convention: ParamConvention.Read } }
+
+/// A wasm32 module whose externs spell C pointers and `size_t`s as raw `u64`s: `free(u64)`,
+/// `malloc(u64) -> u64`, `memcmp(u64, u64, u64) -> i32`, `memcpy(u64, u64, u64) -> u64` and
+/// `snprintf(u64, u64, u64, ...) -> i32`.
+fn w32_raw_c_wire(triple: str) -> BirWire {
+    let m = empty_module()
+    // 0: (), 1: u64, 2: i32
+    m.refs = [tcallee(0x8721u64)]
+    m.types = [BirTypeNode.Unit, ty_scalar(BirScalar.U64), ty_scalar(BirScalar.I32)]
+    let u = CParam.Int { scalar: BirScalar.U64 }
+    let f = ir_probe_fn(
+        0,
+        [BirParam { name: "n", slot: 0, ty: 1, convention: ParamConvention.Read }],
+        [BirSlot { id: 0, name: "n", ty: 1, kind: BirSlotKind.ParamValue }],
+        1, [1, 1, 2, 1, 2, 0],
+        [
+            ir_probe_copy_load(0, BirPlace { root: 0, projections: [] }),
+            ir_probe_inst(BirOp.CCall { dst: 1, errno: Option.None, sig: w32_raw_sig("malloc", [u], CRet.Int { scalar: BirScalar.U64 }, .None), args: [w32_by(0)] }),
+            ir_probe_inst(BirOp.CCall { dst: 2, errno: Option.None, sig: w32_raw_sig("memcmp", [u, u, u], CRet.Int { scalar: BirScalar.I32 }, .None), args: [w32_by(1), w32_by(0), w32_by(0)] }),
+            ir_probe_inst(BirOp.CCall { dst: 3, errno: Option.None, sig: w32_raw_sig("memcpy", [u, u, u], CRet.Int { scalar: BirScalar.U64 }, .None), args: [w32_by(1), w32_by(0), w32_by(0)] }),
+            ir_probe_inst(BirOp.CCall { dst: 4, errno: Option.None, sig: w32_raw_sig("snprintf", [u, u, u], CRet.Int { scalar: BirScalar.I32 }, .Some(3u8)), args: [w32_by(1), w32_by(0), w32_by(0)] }),
+            ir_probe_inst(BirOp.CCall { dst: 5, errno: Option.None, sig: w32_raw_sig("free", [u], CRet.Void, .None), args: [w32_by(1)] }),
+        ],
+        3,
+    )
+    m.functions.push(BirFunctionEntry { def: 0, function: f })
+    BirWire { target: triple.clone(), entry_abi: EntryAbi.Program, arena_capacity_bytes: 65536, unchecked_bounds: false, module: m, library: Option<AbiPlan>.None }
+}
+
+/// `strlen` bound as `-> i64` with errno, once into an `i64` and once into a `bool`, on wasm32.
+fn w32_strlen_errno_wire() -> BirWire {
+    let m = empty_module()
+    // 0: (), 1: u64, 2: a handle enum (u64 payload), 3: i64, 4: i32, 5: bool
+    m.refs = [tcallee(0x8731u64), tlayout(0x8732u64)]
+    m.enums = [BirEnumDef { def: 1, variants: [BirVariantDef { name: "Raw", fields: [BirField { name: "addr", ty: 1 }], field_ranges: no_ranges() }], group: [1], repr: BirRepr.Default, align: 0 }]
+    m.enum_order = [0u32]
+    m.types = [BirTypeNode.Unit, ty_scalar(BirScalar.U64), BirTypeNode.Enum { def: 1 }, ty_scalar(BirScalar.I64), ty_scalar(BirScalar.I32), BirTypeNode.Bool]
+    let sig = CSignature {
+        symbol: "strlen", kind: FfiKind.Plain, params: [CParam.Handle { nullable: false }],
+        ret: CRet.Int { scalar: BirScalar.I64 }, errno: true, variadic_from: Option.None, callbacks: [],
+    }
+    let p = BirCallArg.ByPlace { place: BirPlace { root: 0, projections: [] }, convention: ParamConvention.Read }
+    let f = ir_probe_fn(
+        0,
+        [BirParam { name: "p", slot: 0, ty: 2, convention: ParamConvention.Read }],
+        [BirSlot { id: 0, name: "p", ty: 2, kind: BirSlotKind.ParamValue }],
+        3, [2, 3, 4, 5, 4],
+        [
+            ir_probe_copy_load(0, BirPlace { root: 0, projections: [] }),
+            ir_probe_inst(BirOp.CCall { dst: 1, errno: Option.Some(2), sig: sig.clone(), args: [p.clone()] }),
+            ir_probe_inst(BirOp.CCall { dst: 3, errno: Option.Some(4), sig, args: [p] }),
+        ],
+        1,
+    )
+    m.functions.push(BirFunctionEntry { def: 0, function: f })
+    BirWire { target: "wasm32-wasip1", entry_abi: EntryAbi.Program, arena_capacity_bytes: 65536, unchecked_bounds: false, module: m, library: Option<AbiPlan>.None }
+}
+
 /// WASI libc's `read` and `write` take a 32-bit `size_t` and answer a 32-bit `ssize_t`. A unit
 /// that declares them 64-bit, or the runtime's own stderr helper that calls them that way, is a
 /// second signature for one import: clang lowers the disagreement to a `_bitcast_invalid` stub
@@ -1379,6 +1439,160 @@ test "wasm32 @export and callback trampoline with two mut u64 slices emit 32-bit
         }
     }
 }
+/// Extracts the leading `@name` or `%Name` before `" = "` on an LLVM global/type line, or `""`.
+priv fn w32_ir_lhs_sym(line: str) -> str {
+    for i in 1..line.len {
+        if line.byte(i) == ' ' {
+            return if i + 3 <= line.len && line[i..(i + 3)] == " = " { line[0..i] } else { "" }
+        }
+    }
+    ""
+}
+
+/// Extracts the `@symbol` token (up to `(`) from an LLVM `declare` or `define` line, or `""`.
+priv fn w32_ir_fn_sym(line: str) -> str {
+    let at: i64 = -1
+    for i in 0..line.len {
+        let b = line.byte(i)
+        if b == '@' { at = i.to_i64(); break }
+        if b == '(' { return "" }
+    }
+    if at < 0 { return "" }
+    let start = at.to_u64()
+    for j in (start + 1)..line.len {
+        if line.byte(j) == '(' { return line[start..j] }
+    }
+    ""
+}
+
+/// Checks that `rt_ir` contains a `define {link}{ret} @{sym}(...)` whose parameter types and
+/// attributes (ignoring LLVM `%name` binders) match `sig.params`.
+priv fn w32_rt_defines_sig(rt_ir: str, link: str, sig: RtCSig) -> bool {
+    let prefix = "define ${link}${sig.ret} @${sig.sym}("
+    for line in std.text.lines(rt_ir) {
+        if !line.starts_with(prefix) { continue }
+        let start = prefix.len
+        let close: u64 = line.len
+        for i in start..line.len {
+            if line.byte(i) == ')' { close = i; break }
+        }
+        if close == line.len { continue }
+        let norm: str = ""
+        let at: u64 = start
+        while at < close {
+            while at < close && (line.byte(at) == ' ' || line.byte(at) == ',') { at = at + 1 }
+            let seg_end: u64 = at
+            while seg_end < close && line.byte(seg_end) != ',' { seg_end = seg_end + 1 }
+            if norm.len > 0 { norm.push(", ") }
+            let cur: u64 = at
+            let wrote: bool = false
+            while cur < seg_end {
+                while cur < seg_end && line.byte(cur) == ' ' { cur = cur + 1 }
+                let tend: u64 = cur
+                while tend < seg_end && line.byte(tend) != ' ' { tend = tend + 1 }
+                if tend > cur && line.byte(cur) != '%' {
+                    if wrote { norm.push(" ") }
+                    norm.push(line[cur..tend])
+                    wrote = true
+                }
+                cur = tend
+            }
+            at = seg_end
+        }
+        if norm == sig.params { return true }
+    }
+    false
+}
+
+/// All 16 C symbols narrowed by `c_b32_narrow`, using raw `u64` pointer/size spellings.
+priv fn w32_all_narrowed_c_sigs() -> Vec<CSignature> {
+    let u = CParam.Int { scalar: BirScalar.U64 }
+    let i3 = CParam.Int { scalar: BirScalar.I32 }
+    let i6 = CParam.Int { scalar: BirScalar.I64 }
+    [
+        w32_raw_sig("malloc", [u], CRet.Int { scalar: BirScalar.U64 }, .None),
+        w32_raw_sig("calloc", [u, u], CRet.Int { scalar: BirScalar.U64 }, .None),
+        w32_raw_sig("realloc", [u, u], CRet.Int { scalar: BirScalar.U64 }, .None),
+        w32_raw_sig("posix_memalign", [u, u, u], CRet.Int { scalar: BirScalar.I32 }, .None),
+        w32_raw_sig("read", [i3, u, u], CRet.Int { scalar: BirScalar.I64 }, .None),
+        w32_raw_sig("write", [i3, u, u], CRet.Int { scalar: BirScalar.I64 }, .None),
+        w32_raw_sig("pread", [i3, u, u, i6], CRet.Int { scalar: BirScalar.I64 }, .None),
+        w32_raw_sig("pwrite", [i3, u, u, i6], CRet.Int { scalar: BirScalar.I64 }, .None),
+        w32_raw_sig("memcmp", [u, u, u], CRet.Int { scalar: BirScalar.I32 }, .None),
+        w32_raw_sig("memchr", [u, u, u], CRet.Int { scalar: BirScalar.U64 }, .None),
+        w32_raw_sig("memcpy", [u, u, u], CRet.Int { scalar: BirScalar.U64 }, .None),
+        w32_raw_sig("memmove", [u, u, u], CRet.Int { scalar: BirScalar.U64 }, .None),
+        w32_raw_sig("memset", [u, u, u], CRet.Int { scalar: BirScalar.U64 }, .None),
+        w32_raw_sig("strlen", [u], CRet.Int { scalar: BirScalar.U64 }, .None),
+        w32_raw_sig("snprintf", [u, u, u], CRet.Int { scalar: BirScalar.I32 }, .Some(3u8)),
+        w32_raw_sig("free", [u], CRet.Void, .None),
+    ]
+}
+
+priv fn w32_all_narrowed_c_wire(move target: str) -> BirWire {
+    let m = empty_module()
+    // 0: (), 1: u64, 2: i32, 3: i64
+    m.refs = [tcallee(0x9401u64)]
+    m.types = [BirTypeNode.Unit, ty_scalar(BirScalar.U64), ty_scalar(BirScalar.I32), ty_scalar(BirScalar.I64)]
+    let u = CParam.Int { scalar: BirScalar.U64 }
+    let i3 = CParam.Int { scalar: BirScalar.I32 }
+    let i6 = CParam.Int { scalar: BirScalar.I64 }
+    let rd_sig = w32_raw_sig("pread", [i3, u, u, i6], CRet.Int { scalar: BirScalar.I64 }, .None)
+    let wr_sig = w32_raw_sig("pwrite", [i3, u, u, i6], CRet.Int { scalar: BirScalar.I64 }, .None)
+    let insts: Vec<BirInst> = [
+        ir_probe_copy_load(0, BirPlace { root: 0, projections: [] }),
+        ir_probe_copy_load(1, BirPlace { root: 1, projections: [] }),
+        ir_probe_inst(BirOp.CCall { dst: 2, errno: Option.None, sig: w32_raw_sig("malloc", [u], CRet.Int { scalar: BirScalar.U64 }, .None), args: [w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 3, errno: Option.None, sig: w32_raw_sig("calloc", [u, u], CRet.Int { scalar: BirScalar.U64 }, .None), args: [w32_by(0), w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 4, errno: Option.None, sig: w32_raw_sig("realloc", [u, u], CRet.Int { scalar: BirScalar.U64 }, .None), args: [w32_by(3), w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 5, errno: Option.None, sig: w32_raw_sig("posix_memalign", [u, u, u], CRet.Int { scalar: BirScalar.I32 }, .None), args: [w32_by(2), w32_by(0), w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 6, errno: Option.None, sig: w32_raw_sig("read", [i3, u, u], CRet.Int { scalar: BirScalar.I64 }, .None), args: [w32_by(1), w32_by(2), w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 7, errno: Option.None, sig: w32_raw_sig("write", [i3, u, u], CRet.Int { scalar: BirScalar.I64 }, .None), args: [w32_by(1), w32_by(2), w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 8, errno: Option.None, sig: w32_raw_sig("memcmp", [u, u, u], CRet.Int { scalar: BirScalar.I32 }, .None), args: [w32_by(2), w32_by(4), w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 9, errno: Option.None, sig: w32_raw_sig("memchr", [u, u, u], CRet.Int { scalar: BirScalar.U64 }, .None), args: [w32_by(2), w32_by(0), w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 10, errno: Option.None, sig: w32_raw_sig("memcpy", [u, u, u], CRet.Int { scalar: BirScalar.U64 }, .None), args: [w32_by(2), w32_by(4), w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 11, errno: Option.None, sig: w32_raw_sig("memmove", [u, u, u], CRet.Int { scalar: BirScalar.U64 }, .None), args: [w32_by(2), w32_by(4), w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 12, errno: Option.None, sig: w32_raw_sig("memset", [u, u, u], CRet.Int { scalar: BirScalar.U64 }, .None), args: [w32_by(2), w32_by(0), w32_by(0)] }),
+        ir_probe_inst(BirOp.CCall { dst: 13, errno: Option.None, sig: w32_raw_sig("strlen", [u], CRet.Int { scalar: BirScalar.U64 }, .None), args: [w32_by(2)] }),
+        ir_probe_inst(BirOp.CCall { dst: 14, errno: Option.None, sig: w32_raw_sig("snprintf", [u, u, u], CRet.Int { scalar: BirScalar.I32 }, .Some(3u8)), args: [w32_by(2), w32_by(0), w32_by(4)] }),
+        ir_probe_inst(BirOp.CCall { dst: 15, errno: Option.None, sig: w32_raw_sig("free", [u], CRet.Void, .None), args: [w32_by(4)] }),
+        ir_probe_inst(BirOp.CCall { dst: 16, errno: Option.None, sig: w32_raw_sig("free", [u], CRet.Void, .None), args: [w32_by(2)] }),
+        ir_probe_copy_load(17, BirPlace { root: 2, projections: [] }),
+        ir_probe_copy_load(18, BirPlace { root: 3, projections: [] }),
+        ir_probe_copy_load(19, BirPlace { root: 4, projections: [] }),
+        ir_probe_inst(BirOp.CCall {
+            dst: 20, errno: Option.None, sig: rd_sig,
+            args: [w32_by(1), w32_by(17), w32_by(18), w32_by(19)],
+        }),
+        ir_probe_inst(BirOp.CCall {
+            dst: 21, errno: Option.None, sig: wr_sig,
+            args: [w32_by(1), w32_by(17), w32_by(18), w32_by(19)],
+        }),
+    ]
+    let f = ir_probe_fn(
+        0,
+        [
+            BirParam { name: "n", slot: 0, ty: 1, convention: ParamConvention.Read },
+            BirParam { name: "fd", slot: 1, ty: 2, convention: ParamConvention.Read },
+            BirParam { name: "rawp", slot: 2, ty: 1, convention: ParamConvention.Read },
+            BirParam { name: "rawlen", slot: 3, ty: 1, convention: ParamConvention.Read },
+            BirParam { name: "rawoff", slot: 4, ty: 3, convention: ParamConvention.Read },
+        ],
+        [
+            BirSlot { id: 0, name: "n", ty: 1, kind: BirSlotKind.ParamValue },
+            BirSlot { id: 1, name: "fd", ty: 2, kind: BirSlotKind.ParamValue },
+            BirSlot { id: 2, name: "rawp", ty: 1, kind: BirSlotKind.ParamValue },
+            BirSlot { id: 3, name: "rawlen", ty: 1, kind: BirSlotKind.ParamValue },
+            BirSlot { id: 4, name: "rawoff", ty: 3, kind: BirSlotKind.ParamValue },
+        ],
+        1,
+        [1, 2, 1, 1, 1, 2, 3, 3, 2, 1, 1, 1, 1, 1, 2, 0, 0, 1, 1, 3, 3, 3],
+        insts,
+        13,
+    )
+    m.functions.push(BirFunctionEntry { def: 0, function: f })
+    BirWire { target, entry_abi: EntryAbi.Program, arena_capacity_bytes: 65536, unchecked_bounds: false, module: m, library: Option<AbiPlan>.None }
+}
 
 test "LLVM emits distinct FieldOffset constants for wasm32 vs x86_64 and fails closed on OOB, tuple, or wasm32 overflow" {
     let w32 = w32_full_spine_wire("wasm32-unknown-unknown")
@@ -1436,4 +1650,165 @@ test "LLVM emits distinct FieldOffset constants for wasm32 vs x86_64 and fails c
     let big64 = BirWire { target: "x86_64-unknown-linux-gnu", ..big32.clone() }
     assert emit_fn_unit(fixture_unit_input(big64, 10, .Off, false)?)?.contains("add i64 0, 2147483648\n")
     assert try { let _ = emit_fn_unit(fixture_unit_input(big32, 10, .Off, false)?)?; false } catch { BodyGap => true, _ => ? }
+}
+
+/// Builds `n` read-only `u64` (type index 1) parameters named `p0`, `p1`, ...
+priv fn w32_u64_params(n: u32) -> Vec<BirParam> {
+    [BirParam { name: "p$i", slot: i, ty: 1, convention: .Read } for i in 0..n]
+}
+
+/// Builds `n` parameter-value slots of `u64` (type index 1) matching [[w32_u64_params]].
+priv fn w32_u64_slots(n: u32) -> Vec<BirSlot> {
+    [BirSlot { id: i, name: "p$i", ty: 1, kind: .ParamValue } for i in 0..n]
+}
+
+/// Wasm32 C ABI: an unpadded single-`bool` record crosses as Clang's bare `i1` (both parameter
+/// and result); padded/multi-field `bool` records pass indirectly and still trap on bool > 1.
+priv fn w32_bool_rec_module() -> BirModule {
+    let m = empty_module()
+    // 0:(), 1:bool, 2:u8, 3:SB{b}, 4:SBP{b,p}, 5:SB4{b} (align 4)
+    m.refs = [
+        tcallee(0x8B01u64), tlayout(0x8B11u64), tlayout(0x8B12u64), tlayout(0x8B13u64),
+    ]
+    m.types = [
+        BirTypeNode.Unit, BirTypeNode.Bool, ty_scalar(BirScalar.U8),
+        BirTypeNode.Struct { def: 1 }, BirTypeNode.Struct { def: 2 }, BirTypeNode.Struct { def: 3 },
+    ]
+    m.structs = [
+        BirStructDef {
+            def: 1, fields: fields([("b", 1u32)]), field_ranges: no_ranges(),
+            repr: BirRepr.C { nopad: false }, align: 0,
+        },
+        BirStructDef {
+            def: 2, fields: fields([("b", 1u32), ("p", 2u32)]), field_ranges: no_ranges(),
+            repr: BirRepr.C { nopad: false }, align: 0,
+        },
+        BirStructDef {
+            def: 3, fields: fields([("b", 1u32)]), field_ranges: no_ranges(),
+            repr: BirRepr.C { nopad: false }, align: 4,
+        },
+    ]
+    m.struct_order = [1, 2, 3]
+    m
+}
+
+priv fn w32_sb_sig_take() -> CSignature {
+    CSignature {
+        symbol: "take_sb", kind: FfiKind.Plain, params: [CParam.StructVal { def: 1 }],
+        ret: CRet.Void, errno: false, variadic_from: Option.None, callbacks: [],
+    }
+}
+
+priv fn w32_sb_sig_make() -> CSignature {
+    CSignature {
+        symbol: "make_sb", kind: FfiKind.Plain, params: [],
+        ret: CRet.StructVal { def: 1 }, errno: false, variadic_from: Option.None, callbacks: [],
+    }
+}
+
+priv fn w32_sb_take_wire(target: str) -> BirWire {
+    let m = w32_bool_rec_module()
+    let sig = w32_sb_sig_take()
+    let f = ir_probe_fn(
+        0,
+        [BirParam { name: "x", slot: 0, ty: 3, convention: ParamConvention.Read }],
+        [BirSlot { id: 0, name: "x", ty: 3, kind: BirSlotKind.ParamValue }],
+        0, [0, 0],
+        [
+            ir_probe_inst(BirOp.CCall {
+                dst: 0, errno: Option.None, sig,
+                args: [BirCallArg.ByPlace {
+                    place: BirPlace { root: 0, projections: [] },
+                    convention: ParamConvention.Read,
+                }],
+            }),
+            ir_probe_const(1, BirLiteral.Unit),
+        ],
+        1,
+    )
+    m.functions.push(BirFunctionEntry { def: 0, function: f })
+    BirWire {
+        target: target.clone(), entry_abi: EntryAbi.Program, arena_capacity_bytes: 65536,
+        unchecked_bounds: false, module: m, library: Option<AbiPlan>.None,
+    }
+}
+
+priv fn w32_sb_make_wire(target: str) -> BirWire {
+    let m = w32_bool_rec_module()
+    let sig = w32_sb_sig_make()
+    let f = ir_probe_fn(
+        0, [], [], 0, [3, 0],
+        [
+            ir_probe_inst(BirOp.CCall { dst: 0, errno: Option.None, sig, args: [] }),
+            ir_probe_const(1, BirLiteral.Unit),
+        ],
+        1,
+    )
+    m.functions.push(BirFunctionEntry { def: 0, function: f })
+    BirWire {
+        target: target.clone(), entry_abi: EntryAbi.Program, arena_capacity_bytes: 65536,
+        unchecked_bounds: false, module: m, library: Option<AbiPlan>.None,
+    }
+}
+
+test "wasm32 unpadded single-bool records keep bare i1 while padded bool records trap past 1" {
+    provide { std.os.Libc } {
+        let m = w32_bool_rec_module()
+        for pair in [
+            ("wasm32-unknown-unknown", LlvmTarget.Wasm32Unknown),
+            ("wasm32-wasip1", LlvmTarget.Wasm32Wasi),
+        ] {
+            let (triple, target): (str, LlvmTarget) = pair
+            let memo32 = emit_memo_for(m, target)
+            let sb = c_aggregate(m, mut memo32, target, 1)?
+            assert sb.pass is CPass.Scalar
+            assert sb.ty == "i1"
+            assert sb.ret == "i1"
+            assert sb.arg == "i1"
+            let sbp = c_aggregate(m, mut memo32, target, 2)?
+            assert sbp.pass is CPass.ByVal
+            let sba = c_aggregate(m, mut memo32, target, 3)?
+            assert sba.pass is CPass.ByVal
+            let sig_take = w32_sb_sig_take()
+            let sig_make = w32_sb_sig_make()
+            let decl_take = extern_declaration(m, mut memo32, target, sig_take)?
+            assert decl_take.contains("declare void @take_sb(i1)")
+            assert !decl_take.contains("zeroext")
+            let decl_make = extern_declaration(m, mut memo32, target, sig_make)?
+            assert decl_make.contains("declare i1 @make_sb()")
+            assert !decl_make.contains("zeroext")
+
+            let take_inp = ir_probe_unit(w32_sb_take_wire(triple.clone()), [])?
+            take_inp.simd_isa = SimdIsa.WasmSimd128
+            let take_ir = emit_fn_unit(take_inp)?
+            assert take_ir.contains("declare void @take_sb(i1)")
+            assert take_ir.contains("call void (i1) @take_sb(i1 %cir_")
+            assert take_ir.contains("!range !{i8 0, i8 2}")
+            assert take_ir.contains(" = trunc i8 %cir8_")
+            assert !take_ir.contains("icmp ugt i8")
+            assert !take_ir.contains("@take_sb(i8")
+
+            let make_inp = ir_probe_unit(w32_sb_make_wire(triple.clone()), [])?
+            make_inp.simd_isa = SimdIsa.WasmSimd128
+            let make_ir = emit_fn_unit(make_inp)?
+            assert make_ir.contains("declare i1 @make_sb()")
+            assert make_ir.contains(" = call i1 () @make_sb()")
+            assert make_ir.contains(" = zext i1 %cirr_")
+            assert !make_ir.contains("i8 @make_sb")
+
+            for def in [2u32, 3u32] {
+                let abi32 = abi_memo_for(m, target)
+                let fe = plain_frame()
+                let tags_ir = ""
+                c_foreign_tags(mut tags_ir, mut fe, m, mut abi32, "%p", def)
+                assert tags_ir.contains("icmp ugt i8")
+                assert tags_ir.contains("__blood_trap_assertion_failed")
+            }
+
+            let cc = ir_judge_cc()
+            assert cc != ""
+            w32_judge_opt(cc.clone(), triple.clone(), "w32_sb_take", ["-O0"], take_ir)?
+            w32_judge_opt(cc, triple, "w32_sb_make", ["-O0"], make_ir)?
+        }
+    }
 }

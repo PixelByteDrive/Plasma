@@ -22,10 +22,10 @@ priv fn intr_family(row: blood.intrinsics.IntrinsicId) -> IntrFamily {
         | .InterruptTake | .OffsetOf => .Meta
         blood.intrinsics.IntrinsicId.F32Abs | blood.intrinsics.IntrinsicId.F32Sqrt
         | blood.intrinsics.IntrinsicId.F32Floor | blood.intrinsics.IntrinsicId.F32Ceil
-        | blood.intrinsics.IntrinsicId.F32Trunc
+        | blood.intrinsics.IntrinsicId.F32Trunc | .F32RoundTiesEven
         | blood.intrinsics.IntrinsicId.F64Abs | blood.intrinsics.IntrinsicId.F64Sqrt
         | blood.intrinsics.IntrinsicId.F64Floor | blood.intrinsics.IntrinsicId.F64Ceil
-        | blood.intrinsics.IntrinsicId.F64Trunc
+        | blood.intrinsics.IntrinsicId.F64Trunc | .F64RoundTiesEven
         | blood.intrinsics.IntrinsicId.HeapAllocs | blood.intrinsics.IntrinsicId.LeadingZeros
         | blood.intrinsics.IntrinsicId.LoadU32Le | blood.intrinsics.IntrinsicId.LoadU64Le
         | blood.intrinsics.IntrinsicId.MonotonicNs | blood.intrinsics.IntrinsicId.MulHi
@@ -57,7 +57,7 @@ priv fn intr_family(row: blood.intrinsics.IntrinsicId) -> IntrFamily {
         | blood.intrinsics.IntrinsicId.StrFromChar | blood.intrinsics.IntrinsicId.StrFromUtf8Unchecked
         | blood.intrinsics.IntrinsicId.StrLen | blood.intrinsics.IntrinsicId.StrPush
         | blood.intrinsics.IntrinsicId.StrSlice | blood.intrinsics.IntrinsicId.StrSliceCopy
-        | blood.intrinsics.IntrinsicId.BufTake | blood.intrinsics.IntrinsicId.BufDropFrom
+        | blood.intrinsics.IntrinsicId.BufTake | blood.intrinsics.IntrinsicId.BufDropFrom | .BufDropFromDiscard
         | blood.intrinsics.IntrinsicId.CryptoSha256Blocks | blood.intrinsics.IntrinsicId.Crc32IeeeUpdate | blood.intrinsics.IntrinsicId.TryCryptoAesCtrXor | blood.intrinsics.IntrinsicId.TryCryptoGhashBlocks | blood.intrinsics.IntrinsicId.TryCryptoSha512Blocks | blood.intrinsics.IntrinsicId.TryCryptoSha1Blocks => IntrFamily.BufStr
         blood.intrinsics.IntrinsicId.SimdFromArray | blood.intrinsics.IntrinsicId.SimdLane
         | blood.intrinsics.IntrinsicId.SimdSplat | blood.intrinsics.IntrinsicId.SimdToArray
@@ -71,8 +71,10 @@ priv fn intr_family(row: blood.intrinsics.IntrinsicId) -> IntrFamily {
         | blood.intrinsics.IntrinsicId.SimdSdot | blood.intrinsics.IntrinsicId.SimdMadd
         | blood.intrinsics.IntrinsicId.SimdWidenU8 | blood.intrinsics.IntrinsicId.SimdWidenI8
         | blood.intrinsics.IntrinsicId.SimdUsdot | blood.intrinsics.IntrinsicId.SimdCompress
-        | .SimdFromBitmask | .SimdBitcast => IntrFamily.Simd
-        blood.intrinsics.IntrinsicId.CellDropAt | blood.intrinsics.IntrinsicId.CellLoadAt | blood.intrinsics.IntrinsicId.CellStoreAt
+        | .SimdFromBitmask | .SimdBitcast
+        | .SimdMulQ15 | .SimdWrappingMulQ15 | .SimdMulQ15Add | .SimdMulQ15Sub
+        | .SimdSatUsmadd | .SimdPermute | .SimdAesRound => IntrFamily.Simd
+        blood.intrinsics.IntrinsicId.CellLoadAt | blood.intrinsics.IntrinsicId.CellStoreAt
         | blood.intrinsics.IntrinsicId.ParkU32 | blood.intrinsics.IntrinsicId.RtAlloc
         | blood.intrinsics.IntrinsicId.RtAtomicAddI64 | blood.intrinsics.IntrinsicId.RtAtomicLoadU64
         | blood.intrinsics.IntrinsicId.RtAtomicStoreU64 | blood.intrinsics.IntrinsicId.RtFree | blood.intrinsics.IntrinsicId.RtFreeGuarded
@@ -252,9 +254,11 @@ priv fn write_scalar_intrinsic(env: WriteEnv, g: Cfg, dst: u32, row: blood.intri
         blood.intrinsics.IntrinsicId.F32Floor => { compiler.BirOp.MathUnary { dst, scalar: compiler.BirScalar.F32, op: compiler.BirMathOp.Floor, src: write_arg(args[0])? } }
         blood.intrinsics.IntrinsicId.F32Ceil => { compiler.BirOp.MathUnary { dst, scalar: compiler.BirScalar.F32, op: compiler.BirMathOp.Ceil, src: write_arg(args[0])? } }
         blood.intrinsics.IntrinsicId.F32Trunc => { compiler.BirOp.MathUnary { dst, scalar: compiler.BirScalar.F32, op: compiler.BirMathOp.Trunc, src: write_arg(args[0])? } }
+        .F32RoundTiesEven => { compiler.BirOp.MathUnary { dst, scalar: .F32, op: .RoundTiesEven, src: write_arg(args[0])? } }
         blood.intrinsics.IntrinsicId.F64Floor => { compiler.BirOp.MathUnary { dst, scalar: compiler.BirScalar.F64, op: compiler.BirMathOp.Floor, src: write_arg(args[0])? } }
         blood.intrinsics.IntrinsicId.F64Ceil => { compiler.BirOp.MathUnary { dst, scalar: compiler.BirScalar.F64, op: compiler.BirMathOp.Ceil, src: write_arg(args[0])? } }
         blood.intrinsics.IntrinsicId.F64Trunc => { compiler.BirOp.MathUnary { dst, scalar: compiler.BirScalar.F64, op: compiler.BirMathOp.Trunc, src: write_arg(args[0])? } }
+        .F64RoundTiesEven => { compiler.BirOp.MathUnary { dst, scalar: .F64, op: .RoundTiesEven, src: write_arg(args[0])? } }
         blood.intrinsics.IntrinsicId.LoadU32Le => { compiler.BirOp.LoadLe { dst, is_u64: false, src: write_arg(args[0])?, index: write_arg(args[1])?, bounds: compiler.Bounds.Checked } }
         blood.intrinsics.IntrinsicId.LoadU64Le => { compiler.BirOp.LoadLe { dst, is_u64: true, src: write_arg(args[0])?, index: write_arg(args[1])?, bounds: compiler.Bounds.Checked } }
         blood.intrinsics.IntrinsicId.StoreU16Le | blood.intrinsics.IntrinsicId.StoreU32Le | blood.intrinsics.IntrinsicId.StoreU64Le => {
@@ -553,7 +557,7 @@ priv fn write_buf_str_intrinsic(ctx: IntrinsicCtx, row: blood.intrinsics.Intrins
             compiler.BirOp.BufPushWithinCap { dst, enum_hash: def, place: write_site_arg(ctx.env, ctx.g, ctx.args[0])?, elem: write_arg(ctx.args[1])? }
         }
         blood.intrinsics.IntrinsicId.BufTake => compiler.BirOp.BufGet { dst, source: compiler.BirBufRead.Place { place: write_site_arg(ctx.env, ctx.g, ctx.args[0])? }, index: write_arg(ctx.args[1])?, bounds: compiler.Bounds.Checked, take: true }
-        blood.intrinsics.IntrinsicId.BufDropFrom => { write_buf_drop_from_intrinsic(ctx, mut out)?; return }
+        blood.intrinsics.IntrinsicId.BufDropFrom | .BufDropFromDiscard => { write_buf_drop_from_intrinsic(ctx, mut out)?; return }
         blood.intrinsics.IntrinsicId.BufTruncate => { write_unit_after(compiler.BirOp.BufTruncate { place: write_site_arg(ctx.env, ctx.g, ctx.args[0])?, len: write_arg(ctx.args[1])? }, dst, ctx.origin, mut out); return }
         blood.intrinsics.IntrinsicId.SliceSwap | blood.intrinsics.IntrinsicId.BufSwap => { write_swap_intrinsic(ctx, row, mut out)?; return }
         blood.intrinsics.IntrinsicId.BufCopyBytes => {
@@ -609,6 +613,22 @@ priv fn write_simd_intrinsic(env: WriteEnv, g: Cfg, dst: u32, row: blood.intrins
         .SimdBitcast => {
             compiler.BirOp.LaneOp { dst: .Some(dst), ty: dt, kind: .Bitcast, args: [write_arg(args[0])?], place: .None, bounds: .Proved }
         }
+        .SimdMulQ15 => {
+            compiler.BirOp.LaneOp { dst: .Some(dst), ty: dt, kind: .MulQ15, args: [write_arg(args[0])?, write_arg(args[1])?], place: .None, bounds: .Proved }
+        }
+        .SimdWrappingMulQ15 => {
+            compiler.BirOp.LaneOp { dst: .Some(dst), ty: dt, kind: .WrappingMulQ15, args: [write_arg(args[0])?, write_arg(args[1])?], place: .None, bounds: .Proved }
+        }
+        .SimdMulQ15Add => {
+            compiler.BirOp.LaneOp { dst: .Some(dst), ty: dt, kind: .MulQ15Add, args: [write_arg(args[0])?, write_arg(args[1])?, write_arg(args[2])?], place: .None, bounds: .Proved }
+        }
+        .SimdMulQ15Sub => {
+            compiler.BirOp.LaneOp { dst: .Some(dst), ty: dt, kind: .MulQ15Sub, args: [write_arg(args[0])?, write_arg(args[1])?, write_arg(args[2])?], place: .None, bounds: .Proved }
+        }
+        .SimdSatUsmadd => compiler.BirOp.LaneOp {
+            dst: .Some(dst), ty: dt, kind: .SatUsMadd,
+            args: [write_arg(args[0])?, write_arg(args[1])?], place: .None, bounds: .Proved,
+        }
         blood.intrinsics.IntrinsicId.SimdSelect => {
             compiler.BirOp.LaneOp { dst: Option.Some(dst), ty: dt, kind: compiler.LaneOpKind.Select, args: [write_arg(args[0])?, write_arg(args[1])?, write_arg(args[2])?], place: Option.None, bounds: compiler.Bounds.Proved }
         }
@@ -645,6 +665,14 @@ priv fn write_simd_intrinsic(env: WriteEnv, g: Cfg, dst: u32, row: blood.intrins
         }
         blood.intrinsics.IntrinsicId.SimdCompress => {
             compiler.BirOp.LaneOp { dst: Option.Some(dst), ty: dt, kind: compiler.LaneOpKind.Compress, args: [write_arg(args[0])?, write_arg(args[1])?], place: Option.None, bounds: compiler.Bounds.Proved }
+        }
+        .SimdPermute => compiler.BirOp.LaneOp {
+            dst: .Some(dst), ty: dt, kind: .Permute,
+            args: [write_arg(args[0])?, write_arg(args[1])?], place: .None, bounds: .Proved,
+        }
+        .SimdAesRound => compiler.BirOp.LaneOp {
+            dst: .Some(dst), ty: dt, kind: .AesRound,
+            args: [write_arg(args[0])?, write_arg(args[1])?], place: .None, bounds: .Proved,
         }
         blood.intrinsics.IntrinsicId.SimdMadd => {
             compiler.BirOp.LaneOp { dst: Option.Some(dst), ty: dt, kind: compiler.LaneOpKind.Madd, args: [write_arg(args[0])?, write_arg(args[1])?], place: Option.None, bounds: compiler.Bounds.Proved }
@@ -793,20 +821,6 @@ priv fn write_rt_intrinsic(ctx: IntrinsicCtx, row: blood.intrinsics.IntrinsicId,
         blood.intrinsics.IntrinsicId.RtStateSet => { write_unit_after(compiler.BirOp.RtStateSet { slot: write_arg(ctx.args[0])?, val: write_arg(ctx.args[1])? }, dst, origin, mut out); return }
         blood.intrinsics.IntrinsicId.RtTrap => { write_unit_after(compiler.BirOp.RtTrap { kind: write_arg(ctx.args[0])?, site: write_arg(ctx.args[1])? }, dst, origin, mut out); return }
         blood.intrinsics.IntrinsicId.RtAtomicStoreU64 => { write_unit_after(compiler.BirOp.RtAtomicStoreU64 { base: write_arg(ctx.args[0])?, off: write_arg(ctx.args[1])?, val: write_arg(ctx.args[2])? }, dst, origin, mut out); return }
-        blood.intrinsics.IntrinsicId.CellDropAt => {
-            let _ = write_type_arg(ctx.env, ctx.type_args)?
-            if op_slot(ctx.env, ctx.oi) is Option.Some(slot) {
-                let at = blood.Ordinal.index(ctx.oi)
-                if at >= ctx.env.ops.len() || ctx.env.ops[at].regs.len() != 1 { fail WriteGap.Expansion }
-                let tmp = write_id(ctx.env.ops[at].regs[0])
-                let root = compiler.BirPlace { root: slot, projections: [] }
-                out.push(write_inst(compiler.BirOp.CellLoad { dst: tmp, addr: write_arg(ctx.args[0])? }, Option.None, origin))
-                out.push(write_inst(compiler.BirOp.StorePlace { place: root.clone(), src: tmp }, Option.Some(compiler.OwnershipOp.Fill { access: compiler.BirMem.Root { at: root.clone() }, src: compiler.BirValueUse.Consume { reg: tmp } }), origin))
-                out.push(write_inst(compiler.BirOp.DropSlot { slot }, Option.Some(compiler.OwnershipOp.Drop { access: compiler.BirMem.Root { at: root }, flag: Option.None, reuse: Option.None }), origin))
-            }
-            out.push(write_inst(compiler.BirOp.Const { dst, value: compiler.BirLiteral.Unit }, Option.None, origin))
-            return
-        }
         blood.intrinsics.IntrinsicId.CellLoadAt => { compiler.BirOp.CellLoad { dst, addr: write_arg(ctx.args[0])? } }
         blood.intrinsics.IntrinsicId.RtSliceMutAt => {
             if ctx.type_args.len() != 1 || !ctx.env.type_facts.lendable.contains(blood.Ordinal.index(ctx.type_args[0])) { fail WriteGap.Shape }

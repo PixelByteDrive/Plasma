@@ -1,7 +1,9 @@
 {
-  "tag": "v0.0.26-plasma.1",
+  "tag": "v0.0.30",
   "sha256": {
-    "linux-x86_64": "e21e2b9084011ceb2bfb1d76cc3fe347f8410f7d4fc2822b14ed7d82f58dd208",
-    "macos-arm64": "d8d34c889ae8231bffb7f3ff08f81ffe55842ff03a584f8956fe355ae211dde4"
+    "linux-arm64": "db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387",
+    "linux-x86_64": "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab",
+    "macos-arm64": "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed",
+    "windows-x86_64": "cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec"
   }
 }

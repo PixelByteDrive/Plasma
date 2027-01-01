@@ -496,22 +496,11 @@ priv struct RegLowerCtx {
     priv bits_kind: TempKind
 }
 
-priv fn lower_intrinsic_registers(mut env: WriteEnv, ctx: RegLowerCtx, row: blood.intrinsics.IntrinsicId, type_args: Vec<blood.TyId>, mut layout: TempLayout, mut memo: compiler.AbiMemo, mut effs: Vec<StepEffect>) -> Option<Vec<TempOperands>> fails { blood.Unsupported } {
-    if row is blood.intrinsics.IntrinsicId.CellDropAt {
-        if ctx.args.len() != 1 || type_args.len() != 1 { fail cfg_malformed() }
-        if op_slot(env, ctx.oi) is Option.Some(slot) {
-            let tmp = lower_fresh_temp(ctx.g, mut layout, type_args[0], TempKind { own: TempOwn.Owned, storage: TempStorage.Counted })
-            let ei = env_ensure_op(mut env, ctx.oi)
-            env.ops[ei].regs = [tmp]
-            effs = [StepEffect.None, StepEffect.FillSlot { slot }, StepEffect.DropSlot { slot }, StepEffect.None]
-            Option.Some([
-                TempOperands { reads: lower_arg_reads(ctx.g, ctx.args, 0), def: Option.Some(tmp) },
-                TempOperands { reads: [tmp] },
-                TempOperands {},
-                TempOperands { def: Option.Some(ctx.dst) },
-            ])
-        } else { Option.None }
-    } else if row is blood.intrinsics.IntrinsicId.BufDropFrom {
+priv fn lower_intrinsic_registers(
+    mut env: WriteEnv, ctx: RegLowerCtx, row: blood.intrinsics.IntrinsicId,
+    mut layout: TempLayout, mut memo: compiler.AbiMemo, mut effs: Vec<StepEffect>,
+) -> Option<Vec<TempOperands>> fails { blood.Unsupported } {
+    if row is blood.intrinsics.IntrinsicId.BufDropFrom | .BufDropFromDiscard {
         let slot = op_slot(env, ctx.oi) ?? fail cfg_malformed()
         if ctx.args.len() != 2 { fail cfg_malformed() }
         let Arg.Temp { temp } = ctx.args[0] else { fail cfg_malformed() }
@@ -726,7 +715,10 @@ priv fn lower_call_registers(mut env: WriteEnv, ctx: RegLowerCtx, callee: blood.
     let fn_reg_opt: Option<TempId> = match callee {
         blood.Callee.Local { local } => {
             if local.to_u64() >= env.header.slots.len() { fail cfg_malformed() }
-            let bir_ty = env.header.slots[local.to_u64()].ty
+            let bir_ty = match ext {
+                .Some(ExternCall { callee: .LocalAddr { u64_ty }, .. }) => u64_ty
+                _ => env.header.slots[local.to_u64()].ty
+            }
             let st = lower_storage_bir(env, bir_ty, mut memo)
             Option.Some(lower_fresh_temp(ctx.g, mut layout, lower_ty_of_bir(mut env, bir_ty), TempKind { own: lower_temp_own(st), storage: st }))
         }
@@ -746,21 +738,16 @@ priv fn lower_call_registers(mut env: WriteEnv, ctx: RegLowerCtx, callee: blood.
             }
         }
     }
-    if ext is Option.Some {
-        if loaded_regs.len() > 0 {
-            let ei = env_ensure_op(mut env, ctx.oi)
-            env.ops[ei].regs = loaded_regs.clone()
-        }
-    } else if loaded_regs.len() > 0 || fn_reg_opt is Option.Some {
+    if loaded_regs.len() > 0 || fn_reg_opt is .Some {
         let ei = env_ensure_op(mut env, ctx.oi)
         env.ops[ei].regs = loaded_regs.clone()
         env.ops[ei].fn_callee_reg = fn_reg_opt
     }
     if staged.len() == 0 && loaded_regs.len() == 0 && fn_reg_opt is Option.None { return Option.None }
-    let typed = callee is blood.Callee.Local || ext is Option.None
+    let typed = ext is .None
     let callee_local: Option<u32> = match callee {
-        blood.Callee.Local { local } => Option.Some(local)
-        blood.Callee.Slot | blood.Callee.SelfRef | blood.Callee.Member | blood.Callee.Op => Option.None
+        blood.Callee.Local { local } if ext is .None => .Some(local)
+        _ => .None
     }
     let call = CallStepsCtx { callee_local, typed, conventions, staged, loaded_regs, fn_reg_opt, layout }
     Option.Some(lower_call_steps(mut env, ctx, call, move loaded_idx, mut memo, mut borrow_types, mut effs)?)
@@ -818,8 +805,10 @@ pub fn lower_control_registers(mut env: WriteEnv, g: Cfg, mut layout: TempLayout
                 lower_binary_registers(mut env, g, oi, dst, bin, args, bits_kind, mut layout)?
             Op.Make { dst, shape: Shape.Array, parts } =>
                 lower_array_make_registers(mut env, g, oi, dst, parts, bits_kind, mut layout, mut effs)?
-            Op.Intrinsic { dst, row, args, type_args } =>
-                lower_intrinsic_registers(mut env, RegLowerCtx { g, oi, dst, args, bits_kind }, row, type_args, mut layout, mut memo, mut effs)?
+            Op.Intrinsic { dst, row, args } => lower_intrinsic_registers(
+                mut env, RegLowerCtx { g, oi, dst, args, bits_kind }, row,
+                mut layout, mut memo, mut effs,
+            )?
             Op.Read { dst, site } =>
                 lower_read_registers(mut env, g, oi, dst, site, bits_kind, mut layout, mut memo, mut effs)?
             Op.Call { dst, callee, args, conventions } =>

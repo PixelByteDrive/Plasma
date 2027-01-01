@@ -553,7 +553,15 @@ test "UnitInput derived bind.Pack round-trips and every field class moves unit_i
     let m17 = base.clone(); m17.never_static_params = 1
     let m18 = base.clone(); m18.callees[0].clean_buf_params = 1
     let m19 = base.clone(); m19.internal_call_sites = 1u64
-    let variants: Vec<UnitInput> = [m1, m2, m3, m3h, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m16, m17, m18, m19]
+    let m20 = base.clone(); m20.leaf_emit = LeafEmitMode.InspectOnly
+    let p20: buf<u8> = std.buf.new()
+    bind.Pack.pack(m20, mut p20)
+    let b20 = p20.slice(0, p20.len())
+    let r20 = bind.reader(b20)?
+    let u20: UnitInput = bind.Pack.unpack(b20, mut r20)?
+    bind.finished(b20, r20)?
+    assert u20.leaf_emit is LeafEmitMode.InspectOnly
+    let variants: Vec<UnitInput> = [m1, m2, m3, m3h, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m16, m17, m18, m19, m20]
     for i in 0..variants.len() {
         assert hash_hex(unit_input_key(variants[i], test_emitter_id(1, "-O0")?), 64) != k0
     }
@@ -989,7 +997,7 @@ test "an embedded @export never calls pthread_setspecific in wrappers, binds onc
         mod_ir.push("@__blood_export_jmp = thread_local global ptr null, align 8\n@__blood_trap_code = thread_local global i32 0, align 4\n@__blood_export_err = thread_local global [1024 x i8] zeroinitializer, align 16\n@__blood_rt_tls = thread_local global [512 x i8] zeroinitializer, align 16\n")
         mod_ir.push("declare ptr @llvm.threadlocal.address.p0(ptr)\ndeclare i32 @munmap(i64, i64)\ndeclare void @c_adopt()\ndeclare void @c_on_foreign_exit()\ndeclare i64 @c_callback_into_export(i64, i64)\n${sj.setjmp_decl}\n${sj.longjmp_decl}\n")
         write_embed_globals(mut mod_ir, "internal ", target)
-        write_thread_arena_attach(mut mod_ir, "internal ", target)
+        write_thread_arena_attach(mut mod_ir, "internal ", target, .ProcessOwned)
         write_thread_arena_dtor(mut mod_ir, "internal ", target, .None)
         write_trap_guard_reset(mut mod_ir, "internal ")
         write_arena_scratch_reset(mut mod_ir, "internal ", Option<UnitSym>.None)
@@ -1223,7 +1231,7 @@ test "Plan 2 P1b: native library foreign exit flushes buf_flush after arena tear
         mod_ir.push("declare ptr @llvm.threadlocal.address.p0(ptr)\ndeclare i32 @munmap(i64, i64)\ndeclare void @c_on_buf_flush()\ndeclare hidden fastcc i8 ${live_sym}(i64) #0\n")
         mod_ir.push("define hidden fastcc i8 @b2_test_buf_flush() #0 {\nentry:\n  call void @c_on_buf_flush()\n  ret i8 0\n}\n")
         write_embed_globals(mut mod_ir, "hidden ", target)
-        write_thread_arena_attach(mut mod_ir, "hidden ", target)
+        write_thread_arena_attach(mut mod_ir, "hidden ", target, .ProcessOwned)
         let flush = Option<UnitSym>.Some(bf)
         write_thread_arena_dtor(mut mod_ir, "hidden ", target, flush)
         write_arena_scratch_reset(mut mod_ir, "hidden ", Option<UnitSym>.None)
@@ -1409,6 +1417,61 @@ test "UnitLeaf emits available_externally fastcc inlinehint without duplicate de
             shard_test_write("$dir/u.ll", ir)?
             let asm = shard_test_command(["-c", "$cc -Wno-override-module -O2 -S -x ir \"$$1/u.ll\" -o -", "sh", dir.clone()])?
             assert asm.contains("42") && !asm.contains("callq") && !asm.contains("jmp")
+        }
+    }
+}
+
+test "LeafEmitMode.InspectOnly omits available_externally body and keeps pure-leaf @export wrapper" {
+    let w = three_fn_wire(42, false)
+    let base_in = fixture_unit_input(w, 1, StepCount.Off, false)?
+    let callee_rec = base_in.callees[0]
+    let callee_sym = unit_sym_text(callee_rec.syms.fn_sym)
+    let lf = w.module.functions[2].function.clone()
+    lf.def = callee_rec.def; lf.return_type = callee_rec.return_type; lf.reg_types = [callee_rec.return_type]
+
+    let exp_base = base_in.clone()
+    exp_base.function.export_name = Option<str>.Some("c_inspect_pure")
+    exp_base.rt_decls = runtime_decls(RtMode.Program)
+    let ir_no_leaf = emit_fn_unit(exp_base.clone())?
+    assert ir_no_leaf.contains("call void @__blood_export_enter(")
+
+    let exp_emit = unit_input_with_leaves(exp_base.clone(), [UnitLeaf { sym: callee_sym.clone(), function: lf.clone() }])
+    let ir_emit = emit_fn_unit(exp_emit.clone())?
+    assert ir_emit.contains("define available_externally fastcc noundef i8 $callee_sym(")
+    assert !ir_emit.contains("call void @__blood_export_enter(")
+
+    let exp_inspect = exp_emit.clone()
+    exp_inspect.leaf_emit = LeafEmitMode.InspectOnly
+    exp_inspect.clmul = ClmulUnitPlan { self_mode: .Auto, emit_leaf_twins: [callee_rec.def] }
+    let ir_inspect = emit_fn_unit(exp_inspect)?
+    assert !ir_inspect.contains("define available_externally ")
+    assert ir_inspect.contains("declare hidden fastcc noundef i8 $callee_sym(")
+    assert ir_inspect.contains("@c_inspect_pure(")
+    assert !ir_inspect.contains("call void @__blood_export_enter(")
+    assert !ir_inspect.contains("${callee_sym}.pclmul(")
+
+    // A leaf-eligible but impure leaf (CCall) still forces a framed @export wrapper under InspectOnly.
+    let lf_impure = lf.clone()
+    let c_sig = CSignature {
+        symbol: "c_inspect_ext", kind: FfiKind.Plain, params: [],
+        ret: CRet.Int { scalar: BirScalar.U8 }, errno: false,
+        variadic_from: Option.None, callbacks: [],
+    }
+    lf_impure.blocks[0].insts[0].op = BirOp.CCall { dst: 0, errno: Option.None, sig: c_sig, args: [] }
+    let exp_impure = unit_input_with_leaves(exp_base, [UnitLeaf { sym: callee_sym, function: lf_impure }])
+    exp_impure.leaf_emit = LeafEmitMode.InspectOnly
+    let ir_impure = emit_fn_unit(exp_impure)?
+    assert !ir_impure.contains("define available_externally ")
+    assert !ir_impure.contains("@c_inspect_ext(")
+    assert ir_impure.contains("call void @__blood_export_enter(")
+
+    provide { std.os.Libc } {
+        let cc = ir_judge_cc()
+        if cc != "" {
+            let dir = std.os.temp_dir("/tmp", "blood-leaf-inspect")?
+            shard_test_write("$dir/u.ll", ir_inspect)?
+            let _ = shard_test_command(["-c", "$cc -Wno-override-module -O2 -c -x ir \"$$1/u.ll\" -o \"$$1/u.o\"", "sh", dir.clone()])?
+            std.os.remove_all(dir)?
         }
     }
 }
@@ -1664,7 +1727,10 @@ test "full @export emits C-ABI wrappers for handles, @repr(C) structs (reg & sre
     let em1 = emit_fn_unit_tracked(fixture_unit_input(w, 1, StepCount.Off, false)?)?
     let em2 = emit_fn_unit_tracked(fixture_unit_input(w, 2, StepCount.Off, false)?)?
     assert em0.ir.contains("define ccc { i64, i64 } @blood_ui_step(ptr %p0, i64 %p1) #0 {") && em0.ir.contains("@__blood_trap_assertion_failed")
-    assert em1.ir.contains("define ccc void @blood_rect_op(ptr noalias nonnull sret(") && em1.ir.contains("byval(") && em1.ir.contains("icmp ne i8 %pbraw2, 0")
+    assert em1.ir.contains("define ccc void @blood_rect_op(ptr noalias nonnull sret(")
+    assert em1.ir.contains("byval(")
+    assert em1.ir.contains("icmp ugt i8 %pbraw2, 1")
+    assert em1.ir.contains("@__blood_trap_assertion_failed")
     assert em2.ir.contains("define ccc ptr @blood_slice_enum(ptr readonly %p0_ptr, i64 %p0_len, i8 zeroext %p1, { i8, i64 } %p2, ptr %p3) #0 {")
     assert em2.ir.contains("icmp uge i8 %p1, 2") && em2.ir.contains("icmp uge i8 %ptv2, 2")
     let bad_def = fixture_unit_input(w, 0, StepCount.Off, false)?; bad_def.function.params[0].ty = 13
@@ -1690,11 +1756,15 @@ test "full @export emits C-ABI wrappers for handles, @repr(C) structs (reg & sre
         h.push("static void t0(void) { (void)blood_ui_step(NULL, 1); }\n")
         h.push("static void t1(void) { uint32_t x[1]={1}; Event e={0,{.ms=5}}; (void)blood_slice_enum(x,1,9,e,NULL); }\n")
         h.push("static void t2(void) { uint32_t x[1]={1}; Event e={7,{.ms=5}}; (void)blood_slice_enum(x,1,1,e,NULL); }\n")
+        h.push("static void t3(void) { CGRect rc={0}; uint32_t c=1; uint8_t f=7; ")
+        h.push("(void)blood_rect_op(rc,&c,(bool *)&f); }\n")
         h.push("int main(void) { int d = 0; void *p = &d; FrameAction fa = blood_ui_step(p, 123456789ULL);\n  if (fa.host != (uint64_t)(uintptr_t)p || fa.dt != 123456789ULL) return 1;\n")
-        h.push("  CGRect rc = {1.5, 2.5, 30.0, 40.0}; uint32_t c = 1; uint8_t f = 7; Big48 b = blood_rect_op(rc, &c, (bool *)&f);\n")
+        h.push("  CGRect rc = {1.5, 2.5, 30.0, 40.0}; uint32_t c = 1; uint8_t f = 1;\n")
+        h.push("  Big48 b = blood_rect_op(rc, &c, (bool *)&f);\n")
         h.push("  if (b.a!=1.5 || b.b!=2.5 || b.c!=30.0 || b.d!=40.0 || b.e!=99 || b.f!=100 || c!=777 || f!=0) return 2;\n")
         h.push("  uint32_t xs[3]={10,20,30}; Event ev={0,{.ms=55}}; if (blood_slice_enum(xs,3,1,ev,p)!=p || blood_slice_enum(NULL,0,0,ev,NULL)!=NULL) return 3;\n")
-        h.push("  return (!trapped(t0) || !trapped(t1) || !trapped(t2)) ? 4 : 0; }\n")
+        h.push("  int ok = trapped(t0) && trapped(t1) && trapped(t2) && trapped(t3);\n")
+        h.push("  return ok ? 0 : 4; }\n")
         shard_test_write("$dir/harness.c", h)?
         let out = shard_test_command(["-c", "$cc -Wno-override-module -O2 \"$$1/harness.c\" \"$$1/u0.ll\" \"$$1/u1.ll\" \"$$1/u2.ll\" \"$$1/blame.ll\" -o \"$$1/run\" && \"$$1/run\" && echo OK", "sh", dir.clone()])?
         assert out.contains("OK")
@@ -4354,7 +4424,7 @@ priv fn export_debug_probe_input(shape: ExportDebugShape, rt_mode: RtMode) -> Un
         file: "probe.blood", name: "probe.c_read", line: 7,
         expr_locs: [SourceLineCol { line: 10, col: 5 }], dir: "/work/repo",
     })
-    UnitInput { rt_mode, rt_decls, locate: .Lines, source, ..unit_input_with_leaves(base, [leaf]) }
+    UnitInput { rt_mode, rt_decls, locate: .Full, source, ..unit_input_with_leaves(base, [leaf]) }
 }
 
 /// Optimize `ir` with `cc` for `triple` and assert clang retains valid debug metadata.

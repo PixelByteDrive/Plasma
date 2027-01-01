@@ -218,8 +218,6 @@ pub enum IntrinsicId {
     TryCryptoSha512Blocks,
     /// Guard-aware free of a runtime block (`std.rt.rt_free`).
     RtFreeGuarded,
-    /// Move out and drop owned runtime buffers of a `T` stored at a raw cell address (`u64 -> ()`).
-    CellDropAt,
     /// Hardware-only SHA-1 compression: x86-64 SHA-NI or ARMv8 `FEAT_SHA1` (`(mut state, blocks) -> bool`).
     TryCryptoSha1Blocks,
     /// IEEE-754 scalar rounding (`floor`, `ceil`, `trunc`) for `f32` and `f64`.
@@ -283,6 +281,37 @@ pub enum IntrinsicId {
     /// Reinterprets the raw little-endian bits of a numeric `simd<S, M>` as an equal-width numeric
     /// `simd<D, N>` (power-of-two lane counts in `1..=64`). Appended after `SimdFromBitmask`.
     SimdBitcast,
+    /// Compiler-synthesized `BufDropFrom` for a failure exit out of a consuming `for` over a
+    /// `?Discard` element type parameter (cannot be declared). Ownership rejects it with
+    /// `linear_not_consumed` when the substituted buffer type is still linear. Appended after
+    /// `SimdBitcast` so existing `IntrinsicId` wire ordinals stay unchanged.
+    BufDropFromDiscard,
+    /// Signed Q0.15 rounded multiply-high (`clamp_i16((sext32(a) * sext32(b) + 16384) >> 15)`).
+    SimdMulQ15,
+    /// Signed Q0.15 rounded multiply-high wrapping modulo 2^16 (`(-32768, -32768) -> -32768`).
+    SimdWrappingMulQ15,
+    /// Saturating fused Q0.15 multiply-add (`clamp_i16(acc + ((a * b + 16384) >> 15))`).
+    SimdMulQ15Add,
+    /// Saturating fused Q0.15 multiply-subtract (`clamp_i16(acc + ((16384 - a * b) >> 15))`).
+    SimdMulQ15Sub,
+    /// Saturating pairwise unsigned-by-signed multiply-add (`u8 * i8 + u8 * i8 -> i16`).
+    SimdSatUsmadd,
+    /// IEEE-754 `roundTiesToEven` scalar rounding for `f32` and `f64`. Appended after
+    /// `SimdSatUsmadd` so existing `IntrinsicId` wire ordinals stay unchanged.
+    F32RoundTiesEven,
+    F64RoundTiesEven,
+    /// Full-width dynamic lane permute: `out[i] = tbl[idx[i] & (N - 1)]` for unsigned `u8`, `u32`,
+    /// or `u64` vectors (128/256/512-bit). Wraps indices modulo `N`, unlike in-lane zeroing
+    /// `simd_swizzle`. Not constant-time in `idx` (the portable fallback may use index-dependent
+    /// loads). Appended after `F64RoundTiesEven`.
+    SimdPermute,
+    /// One FIPS-197 sec 5.1 non-final forward AES round per 16-byte block of `simd<u8, 16|32|64>`:
+    /// `MixColumns(ShiftRows(SubBytes(state))) ^ round_key` (`aesenc`/`vaesenc` on x86-64,
+    /// `aese`+`aesmc`+`eor` on AArch64, table-free GF(2^8) software fallback elsewhere; no runtime
+    /// CPUID dispatch, so x86-64 psABI levels without `+aes`/target features use the fallback). For
+    /// non-secret hashing/mixing, not for secret-key encryption; no constant-time guarantee on the
+    /// software fallback. Appended after `SimdPermute`.
+    SimdAesRound,
 }
 
 pub struct Row {
@@ -333,7 +362,8 @@ pub fn writes_elements_at(r: Row, i: u64) -> bool {
 }
 
 /// Whether an unsigned integer lane of `lane_bits` bits and `width` lanes is a supported
-/// `@intrinsic("simd_compress")` shape (128-, 256-, or 512-bit `u8`, `u32`, or `u64`).
+/// `@intrinsic("simd_compress")` or `@intrinsic("simd_permute")` shape (128-, 256-, or 512-bit
+/// `u8`, `u32`, or `u64`).
 pub fn simd_compress_shape_ok(lane_bits: u64, width: u64) -> bool {
     match lane_bits {
         8u64 => width == 16u64 || width == 32u64 || width == 64u64
@@ -520,7 +550,6 @@ priv const ROW_TRY_CRYPTO_AES_CTR_XOR: Row = Row { id: IntrinsicId.TryCryptoAesC
 priv const ROW_TRY_CRYPTO_GHASH_BLOCKS: Row = Row { id: IntrinsicId.TryCryptoGhashBlocks, total: false, deterministic: true, result: Slot.Absent, args: [Slot.BufWrite, Slot.AnyView, Slot.AnyView], writes_elements: true, transient: true, types: [Want.ByteSlice, Want.ByteSlice, Want.ByteSlice], ret: Want.Bool }
 priv const ROW_TRY_CRYPTO_SHA512_BLOCKS: Row = Row { id: IntrinsicId.TryCryptoSha512Blocks, total: false, deterministic: true, result: Slot.Absent, args: [Slot.BufWrite, Slot.AnyView], writes_elements: true, transient: true, types: [Want.Slice, Want.ByteSlice], ret: Want.Bool }
 priv const ROW_RT_FREE_GUARDED: Row = Row { id: IntrinsicId.RtFreeGuarded, total: false, deterministic: true, result: Slot.Absent, args: [Slot.AnyView], caps: blood.Cap.Unsafe.bit(), types: [Want.Index], ret: Want.Unit }
-priv const ROW_CELL_DROP_AT: Row = Row { id: IntrinsicId.CellDropAt, total: true, deterministic: false, worker_sync: true, result: Slot.Absent, args: [Slot.AnyView], caps: blood.Cap.Unsafe.bit(), types: [Want.Index], ret: Want.Unit }
 priv const ROW_TRY_CRYPTO_SHA1_BLOCKS: Row = Row { id: IntrinsicId.TryCryptoSha1Blocks, total: false, deterministic: true, result: Slot.Absent, args: [Slot.BufWrite, Slot.AnyView], writes_elements: true, transient: true, types: [Want.Slice, Want.ByteSlice], ret: Want.Bool }
 priv const ROW_F32_FLOOR: Row = Row { id: IntrinsicId.F32Floor, total: true, deterministic: true, result: Slot.Absent, args: [Slot.AnyView], types: [Want.Float { bits: 32 }], ret: Want.Float { bits: 32 } }
 priv const ROW_F32_CEIL: Row = Row { id: IntrinsicId.F32Ceil, total: true, deterministic: true, result: Slot.Absent, args: [Slot.AnyView], types: [Want.Float { bits: 32 }], ret: Want.Float { bits: 32 } }
@@ -572,8 +601,18 @@ priv const ROW_EXPAND_BITS: Row = Row { id: .ExpandBits, total: true, determinis
 priv const ROW_CRC32C_RAW_U64: Row = Row { id: .Crc32cRawU64, total: true, deterministic: true, result: .Absent, args: [.AnyView, .AnyView], types: [.Word { bits: 64 }, .Word { bits: 64 }], ret: .Word { bits: 64 } }
 priv const ROW_SIMD_FROM_BITMASK: Row = Row { id: .SimdFromBitmask, total: true, deterministic: true, result: .Absent, args: [.AnyView], types: [.MaskBits], ret: .SimdMask }
 priv const ROW_SIMD_BITCAST: Row = Row { id: .SimdBitcast, total: true, deterministic: true, result: .Absent, args: [.AnyView], types: [.SimdAny], ret: .SimdAny }
+priv const ROW_BUF_DROP_FROM_DISCARD: Row = Row { id: .BufDropFromDiscard, ..ROW_BUF_DROP_FROM }
+priv const ROW_SIMD_MUL_Q15: Row = Row { id: .SimdMulQ15, total: true, deterministic: true, result: .Absent, args: [.AnyView, .AnyView], types: [.SimdAny, .SimdAny], ret: .SimdAny }
+priv const ROW_SIMD_WRAPPING_MUL_Q15: Row = Row { id: .SimdWrappingMulQ15, total: true, deterministic: true, result: .Absent, args: [.AnyView, .AnyView], types: [.SimdAny, .SimdAny], ret: .SimdAny }
+priv const ROW_SIMD_MUL_Q15_ADD: Row = Row { id: .SimdMulQ15Add, total: true, deterministic: true, result: .Absent, args: [.AnyView, .AnyView, .AnyView], types: [.SimdAny, .SimdAny, .SimdAny], ret: .SimdAny }
+priv const ROW_SIMD_MUL_Q15_SUB: Row = Row { id: .SimdMulQ15Sub, total: true, deterministic: true, result: .Absent, args: [.AnyView, .AnyView, .AnyView], types: [.SimdAny, .SimdAny, .SimdAny], ret: .SimdAny }
+priv const ROW_SIMD_SAT_USMADD: Row = Row { id: .SimdSatUsmadd, ..ROW_SIMD_MADD }
+priv const ROW_F32_ROUND_TIES_EVEN: Row = Row { id: .F32RoundTiesEven, ..ROW_F32_TRUNC }
+priv const ROW_F64_ROUND_TIES_EVEN: Row = Row { id: .F64RoundTiesEven, ..ROW_F64_TRUNC }
+priv const ROW_SIMD_PERMUTE: Row = Row { id: .SimdPermute, ..ROW_SIMD_SWIZZLE }
+priv const ROW_SIMD_AES_ROUND: Row = Row { id: .SimdAesRound, ..ROW_SIMD_SWIZZLE }
 
-pub const ROWS: [Row; 182] = [
+pub const ROWS: [Row; 191] = [
     ROW_SIZE_OF, ROW_ALIGN_OF, ROW_ATOMIC_ADDR, ROW_ATOMIC_COMPARE_EXCHANGE, ROW_ATOMIC_COMPARE_EXCHANGE_AT, ROW_ATOMIC_FENCE,
     ROW_ATOMIC_FETCH_ADD, ROW_ATOMIC_FETCH_ADD_AT, ROW_ATOMIC_FETCH_AND, ROW_ATOMIC_FETCH_AND_AT, ROW_ATOMIC_FETCH_OR, ROW_ATOMIC_FETCH_OR_AT,
     ROW_ATOMIC_FETCH_SUB, ROW_ATOMIC_FETCH_SUB_AT, ROW_ATOMIC_INTO_INNER, ROW_ATOMIC_LOAD, ROW_ATOMIC_LOAD_AT, ROW_ATOMIC_STORE,
@@ -598,7 +637,9 @@ pub const ROWS: [Row; 182] = [
     ROW_CRYPTO_SHA256_BLOCKS, ROW_RT_JOB_PARTS, ROW_RT_BUF_FROM_PARTS, ROW_SIMD_STORE_SLICE, ROW_RT_ROOT_ADDR, ROW_RT_TLS_ADDR,
     ROW_CURRENT_TID, ROW_TARGET_OS, ROW_TYPE_ID_LO, ROW_TYPE_ID_HI, ROW_STATE_ABI_LO, ROW_STATE_ABI_HI,
     ROW_RT_SLICE_PTR, ROW_RT_SLICE_MUT_AT, ROW_TARGET_OS_ENUM,
-    ROW_SIMD_UDOT, ROW_SIMD_SDOT, ROW_SIMD_MADD, ROW_SIMD_WIDEN_U8, ROW_SIMD_WIDEN_I8, ROW_CLMUL_U64, ROW_CRC32_IEEE_UPDATE, ROW_TRY_CRYPTO_AES_CTR_XOR, ROW_TRY_CRYPTO_GHASH_BLOCKS, ROW_TRY_CRYPTO_SHA512_BLOCKS, ROW_RT_FREE_GUARDED, ROW_CELL_DROP_AT, ROW_TRY_CRYPTO_SHA1_BLOCKS,
+    ROW_SIMD_UDOT, ROW_SIMD_SDOT, ROW_SIMD_MADD, ROW_SIMD_WIDEN_U8, ROW_SIMD_WIDEN_I8,
+    ROW_CLMUL_U64, ROW_CRC32_IEEE_UPDATE, ROW_TRY_CRYPTO_AES_CTR_XOR, ROW_TRY_CRYPTO_GHASH_BLOCKS,
+    ROW_TRY_CRYPTO_SHA512_BLOCKS, ROW_RT_FREE_GUARDED, ROW_TRY_CRYPTO_SHA1_BLOCKS,
     ROW_F32_FLOOR, ROW_F32_CEIL, ROW_F32_TRUNC, ROW_F64_FLOOR, ROW_F64_CEIL, ROW_F64_TRUNC, ROW_RT_BIND_BORROW,
     ROW_CARRYING_ADD, ROW_BORROWING_SUB, ROW_VOLATILE_ZERO_SLICE,
     ROW_SIMD_USDOT, ROW_SIMD_COMPRESS,
@@ -611,6 +652,11 @@ pub const ROWS: [Row; 182] = [
     ROW_COMPRESS_BITS, ROW_EXPAND_BITS, ROW_CRC32C_RAW_U64,
     ROW_SIMD_FROM_BITMASK,
     ROW_SIMD_BITCAST,
+    ROW_BUF_DROP_FROM_DISCARD,
+    ROW_SIMD_MUL_Q15, ROW_SIMD_WRAPPING_MUL_Q15, ROW_SIMD_MUL_Q15_ADD, ROW_SIMD_MUL_Q15_SUB,
+    ROW_SIMD_SAT_USMADD,
+    ROW_F32_ROUND_TIES_EVEN, ROW_F64_ROUND_TIES_EVEN,
+    ROW_SIMD_PERMUTE, ROW_SIMD_AES_ROUND,
 ]
 
 /// Packed copy metadata word per intrinsic row, derived at compile time from `ROWS` so
@@ -628,11 +674,11 @@ priv const META_TOTAL: u64 = 1 << 8
 priv const META_DETERMINISTIC: u64 = 1 << 9
 priv const META_TARGET_ABI: u64 = 1 << 10
 
-priv const ROW_META: [u64; 182] = {
-    let out: [u64; 182] = [0; 182]
+priv const ROW_META: [u64; 191] = {
+    let out: [u64; 191] = [0; 191]
     let rows = ROWS
     let _ = out[if rows.len == out.len { 0 } else { out.len }]
-    for k in 0..182 {
+    for k in 0..191 {
         let r = rows[k]
         let argc = r.args.len()
         let _ = out[if argc <= 10 { 0 } else { out.len }]
@@ -662,8 +708,8 @@ priv const ROW_META: [u64; 182] = {
 
 /// Pure copy 1-byte ordinal-to-id table derived at compile time from `ROWS`, so `from_ordinal`
 /// reads `.rodata` directly without copying or retaining the non-copy `ROWS` array.
-priv const ROW_IDS: [IntrinsicId; 182] = {
-    let out: [IntrinsicId; 182] = [.SizeOf; 182]
+priv const ROW_IDS: [IntrinsicId; 191] = {
+    let out: [IntrinsicId; 191] = [.SizeOf; 191]
     let rows = ROWS
     let _ = out[if rows.len == out.len { 0 } else { out.len }]
     for k in 0..out.len {
@@ -740,7 +786,6 @@ pub fn row_at(id: IntrinsicId) -> Row {
         IntrinsicId.TryCryptoGhashBlocks => ROW_TRY_CRYPTO_GHASH_BLOCKS,
         IntrinsicId.TryCryptoSha512Blocks => ROW_TRY_CRYPTO_SHA512_BLOCKS,
         IntrinsicId.RtFreeGuarded => ROW_RT_FREE_GUARDED,
-        IntrinsicId.CellDropAt => ROW_CELL_DROP_AT,
         IntrinsicId.TryCryptoSha1Blocks => ROW_TRY_CRYPTO_SHA1_BLOCKS,
         IntrinsicId.F32Floor => ROW_F32_FLOOR, IntrinsicId.F32Ceil => ROW_F32_CEIL, IntrinsicId.F32Trunc => ROW_F32_TRUNC,
         IntrinsicId.F64Floor => ROW_F64_FLOOR, IntrinsicId.F64Ceil => ROW_F64_CEIL, IntrinsicId.F64Trunc => ROW_F64_TRUNC,
@@ -760,6 +805,12 @@ pub fn row_at(id: IntrinsicId) -> Row {
         .CompressBits => ROW_COMPRESS_BITS, .ExpandBits => ROW_EXPAND_BITS, .Crc32cRawU64 => ROW_CRC32C_RAW_U64,
         .SimdFromBitmask => ROW_SIMD_FROM_BITMASK,
         .SimdBitcast => ROW_SIMD_BITCAST,
+        .BufDropFromDiscard => ROW_BUF_DROP_FROM_DISCARD,
+        .SimdMulQ15 => ROW_SIMD_MUL_Q15, .SimdWrappingMulQ15 => ROW_SIMD_WRAPPING_MUL_Q15,
+        .SimdMulQ15Add => ROW_SIMD_MUL_Q15_ADD, .SimdMulQ15Sub => ROW_SIMD_MUL_Q15_SUB,
+        .SimdSatUsmadd => ROW_SIMD_SAT_USMADD,
+        .F32RoundTiesEven => ROW_F32_ROUND_TIES_EVEN, .F64RoundTiesEven => ROW_F64_ROUND_TIES_EVEN,
+        .SimdPermute => ROW_SIMD_PERMUTE, .SimdAesRound => ROW_SIMD_AES_ROUND,
     }
 }
 
@@ -864,7 +915,9 @@ pub fn id_of(text: str) -> Option<IntrinsicId> {
         12 => match text {
             "atomic_fence" => Option.Some(IntrinsicId.AtomicFence), "atomic_store" => Option.Some(IntrinsicId.AtomicStore),
             "buf_str_view" => Option.Some(IntrinsicId.BufStrView), "buf_truncate" => Option.Some(IntrinsicId.BufTruncate),
-            "carrying_add" => Option.Some(IntrinsicId.CarryingAdd), "cell_drop_at" => Option.Some(IntrinsicId.CellDropAt), "cell_load_at" => Option.Some(IntrinsicId.CellLoadAt), "monotonic_ns" => Option.Some(IntrinsicId.MonotonicNs),
+            "carrying_add" => Option.Some(IntrinsicId.CarryingAdd),
+            "cell_load_at" => Option.Some(IntrinsicId.CellLoadAt),
+            "monotonic_ns" => Option.Some(IntrinsicId.MonotonicNs),
             "rotate_right" => Option.Some(IntrinsicId.RotateRight), "rt_state_get" => Option.Some(IntrinsicId.RtStateGet),
             "rt_state_set" => Option.Some(IntrinsicId.RtStateSet), "rt_store_u64" => Option.Some(IntrinsicId.RtStoreU64),
             "rt_str_parts" => Option.Some(IntrinsicId.RtStrParts), "rt_job_parts" => Option.Some(IntrinsicId.RtJobParts), "store_u16_le" => Option.Some(IntrinsicId.StoreU16Le),
@@ -874,6 +927,7 @@ pub fn id_of(text: str) -> Option<IntrinsicId> {
             "state_abi_hi" => Option.Some(IntrinsicId.StateAbiHi), "rt_slice_ptr" => Option.Some(IntrinsicId.RtSlicePtr),
             "wake_one_u32" => Option.Some(IntrinsicId.WakeOneU32), "wrapping_add" => Option.Some(IntrinsicId.WrappingAdd),
             "fork_publish" => .Some(.ForkPublish), "simd_bitcast" => .Some(.SimdBitcast),
+            "simd_mul_q15" => .Some(.SimdMulQ15), "simd_permute" => .Some(.SimdPermute),
             "simd_sat_add" => Option.Some(IntrinsicId.SimdSatAdd), "simd_sat_sub" => Option.Some(IntrinsicId.SimdSatSub), "simd_swizzle" => Option.Some(IntrinsicId.SimdSwizzle), "wrapping_mul" => Option.Some(IntrinsicId.WrappingMul), "wrapping_sub" => Option.Some(IntrinsicId.WrappingSub),
             _ => Option.None
         },
@@ -888,13 +942,14 @@ pub fn id_of(text: str) -> Option<IntrinsicId> {
         14 => match text {
             "atomic_load_at" => Option.Some(IntrinsicId.AtomicLoadAt), "atomic_swap_at" => Option.Some(IntrinsicId.AtomicSwapAt),
             "buf_copy_bytes" => Option.Some(IntrinsicId.BufCopyBytes), "rt_bind_borrow" => Option.Some(IntrinsicId.RtBindBorrow), "str_slice_copy" => Option.Some(IntrinsicId.StrSliceCopy),
-            "crc32c_raw_u64" => .Some(.Crc32cRawU64), "target_os_enum" => Option.Some(IntrinsicId.TargetOsEnum), "trailing_zeros" => Option.Some(IntrinsicId.TrailingZeros),
+            "crc32c_raw_u64" => .Some(.Crc32cRawU64), "simd_aes_round" => .Some(.SimdAesRound), "target_os_enum" => Option.Some(IntrinsicId.TargetOsEnum), "trailing_zeros" => Option.Some(IntrinsicId.TrailingZeros),
             _ => Option.None
         },
         15 => match text {
             "atomic_fetch_or" => Option.Some(IntrinsicId.AtomicFetchOr), "atomic_store_at" => Option.Some(IntrinsicId.AtomicStoreAt),
             "rt_free_guarded" => Option.Some(IntrinsicId.RtFreeGuarded), "rt_slice_mut_at" => Option.Some(IntrinsicId.RtSliceMutAt),
             "fork_read_token" => .Some(.ForkReadToken),
+            "simd_sat_usmadd" => .Some(.SimdSatUsmadd),
             "simd_from_array" => Option.Some(IntrinsicId.SimdFromArray), "simd_load_slice" => Option.Some(IntrinsicId.SimdLoadSlice), "simd_reduce_add" => Option.Some(IntrinsicId.SimdReduceAdd),
             _ => Option.None
         },
@@ -902,6 +957,8 @@ pub fn id_of(text: str) -> Option<IntrinsicId> {
             "atomic_fetch_add" => Option.Some(IntrinsicId.AtomicFetchAdd), "atomic_fetch_and" => Option.Some(IntrinsicId.AtomicFetchAnd),
             "atomic_fetch_sub" => Option.Some(IntrinsicId.AtomicFetchSub), "region_slice_new" => Option.Some(IntrinsicId.RegionSliceNew),
             "simd_store_slice" => Option.Some(IntrinsicId.SimdStoreSlice),
+            "simd_mul_q15_add" => .Some(.SimdMulQ15Add),
+            "simd_mul_q15_sub" => .Some(.SimdMulQ15Sub),
             "volatile_load_at" => .Some(.VolatileLoadAt),
             _ => Option.None
         },
@@ -922,11 +979,17 @@ pub fn id_of(text: str) -> Option<IntrinsicId> {
             "atomic_fetch_sub_at" => Option.Some(IntrinsicId.AtomicFetchSubAt), "rt_atomic_store_u64" => Option.Some(IntrinsicId.RtAtomicStoreU64),
             "rt_slice_from_parts" => Option.Some(IntrinsicId.RtSliceFromParts), "volatile_zero_bytes" => Option.Some(IntrinsicId.VolatileZeroBytes), "volatile_zero_slice" => Option.Some(IntrinsicId.VolatileZeroSlice),
             "buf_push_within_cap" => Option.Some(IntrinsicId.BufPushWithinCap),
+            "f32_round_ties_even" => .Some(.F32RoundTiesEven), "f64_round_ties_even" => .Some(.F64RoundTiesEven),
             _ => Option.None
         },
         20 => match text {
             "crypto_sha256_blocks" => Option.Some(IntrinsicId.CryptoSha256Blocks),
             _ => Option.None
+        },
+        21 => match text {
+            "buf_drop_from_discard" => .Some(.BufDropFromDiscard),
+            "simd_wrapping_mul_q15" => .Some(.SimdWrappingMulQ15),
+            _ => .None
         },
         23 => match text {
             "atomic_compare_exchange" => Option.Some(IntrinsicId.AtomicCompareExchange), "try_crypto_ghash_blocks" => Option.Some(IntrinsicId.TryCryptoGhashBlocks),
