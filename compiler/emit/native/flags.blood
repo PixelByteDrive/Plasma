@@ -87,6 +87,7 @@ priv fn native_has_cpu_flag(flags: Vec<str>) -> bool {
 priv fn native_is_wasm_feature_flag(f: str) -> bool {
     if !f.starts_with("-m") || f.starts_with("-mllvm") || native_is_cpu_flag(f) { return false }
     for wf in TARGET_NATIVE_FORWARD_FLAGS { if f == wf { return false } }
+    for hf in HORIZON_ABI_FLAGS { if f == hf { return false } }
     for pf in EMIT_CC_PROFILE_FLAGS { if f == pf { return false } }
     true
 }
@@ -142,6 +143,10 @@ priv const TARGET_NATIVE_FORWARD_FLAGS: [str; 6] = [
     WASM_NO_VECTORIZE_FLAG,
     WASM_NO_SLP_VECTORIZE_FLAG,
 ]
+
+/// devkitPro's ABI for every 3DS object, C or LLVM: hard float, newlib's thread pointer, and
+/// enums as narrow as their values.
+priv const HORIZON_ABI_FLAGS: [str; 3] = ["-mfloat-abi=hard", "-mtp=soft", "-fshort-enums"]
 
 /// Normalize relative `-I` / `-isystem` / `-iquote` / `-idirafter` / `-F` / `-iframework` /
 /// programmatic `--embed-dir=<dir>` paths in `flags` via lexical symlink+case-preserving
@@ -282,7 +287,7 @@ priv fn native_last_flag_arg(flags: Vec<str>, sep_flag: str, joined_prefix: str,
 
 /// Effective `c_flags` for `purpose` and `cc`: `native_opt_flags` plus any `-march=` / `-mcpu=`
 /// flag carried in `cc.flags` when `c_flags` names none, plus `TARGET_NATIVE_FORWARD_FLAGS`
-/// (Windows CRT, compilation-dir, and deterministic COFF timestamp flags) from `cc.flags`. On a
+/// (Windows CRT, compilation-dir, and deterministic COFF timestamp flags) and `HORIZON_ABI_FLAGS` from `cc.flags`. On a
 /// WebAssembly target, default
 /// `-m*` target-feature flags (`-msimd128`, `WASM_BASE_FEATURE_FLAGS`, or a `BLOOD_CPU`
 /// `-m<feature>`) from `cc.flags` are placed before `c_flags` (matching `native_opt_flags`,
@@ -351,6 +356,9 @@ priv fn native_plan_flags_with(purpose: blood.drive_core.EmitPurpose, cc: CcIden
         if native_flags_has_option(cc.flags, wf) && !native_forward_flag_present(out, wf) {
             out.push(wf.clone())
         }
+    }
+    for f in HORIZON_ABI_FLAGS {
+        if native_flags_has_option(cc.flags, f) && !native_flags_has_option(out, f) { out.push(f.clone()) }
     }
     // Forward the final effective `-isysroot` only when the package has no explicit SDK.
     // Skip operands of other two-token flags and a dangling trailing bare `-isysroot`.

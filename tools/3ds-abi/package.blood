@@ -1,0 +1,6 @@
+/// `abi3ds`: C structs by value between C and Blood on the 3DS.
+Package {
+    name: "abi3ds"
+    entry: "abi3ds.main"
+    ffi: Ffi { symbols: ["abi3ds_c_b1", "abi3ds_c_b3", "abi3ds_c_touch", "abi3ds_c_mixed", "abi3ds_c_w3", "abi3ds_c_wide", "abi3ds_c_odd17", "abi3ds_c_w16", "abi3ds_c_w17", "abi3ds_c_v1", "abi3ds_c_v4", "abi3ds_c_v5", "abi3ds_c_d2", "abi3ds_c_tagged", "abi3ds_b_b1", "abi3ds_b_b3", "abi3ds_b_touch", "abi3ds_b_mixed", "abi3ds_b_w3", "abi3ds_b_wide", "abi3ds_b_odd17", "abi3ds_b_w16", "abi3ds_b_w17", "abi3ds_b_v1", "abi3ds_b_v4", "abi3ds_b_v5", "abi3ds_b_d2", "abi3ds_b_tagged", "abi3ds_drive", "abi3ds_report"], common: Link { c_sources: ["shapes.c"] } }
+}

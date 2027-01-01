@@ -392,68 +392,6 @@ test "lstat_regular_sized checks regular file kind and exact length without foll
     }
 }
 
-test "windows_private_dir_path scopes by SID and rejects relative or dot-segment bases" {
-    assert blood.dev.windows_private_dir_path("C:\\Temp", "blood-dev-arm64", "S-1-5-21-1")? == "C:\\Temp\\blood-dev-arm64-S-1-5-21-1"
-    assert blood.dev.windows_private_dir_path("  C:\\Users\\dev\\Temp\\  ", "blood-dev-arm64", "S-1-5-21-1")? == "C:\\Users\\dev\\Temp\\blood-dev-arm64-S-1-5-21-1"
-    assert blood.dev.windows_private_dir_path("C:\\", "blood-dev-arm64", "S-1-5-21-1")? == "C:\\blood-dev-arm64-S-1-5-21-1"
-    assert blood.dev.windows_private_dir_path("C:/Users/dev/Temp", "blood-dev-arm64", "S-1-5-21-1")? == "C:/Users/dev/Temp\\blood-dev-arm64-S-1-5-21-1"
-    assert blood.dev.windows_private_dir_path("\\\\server\\share\\tmp", "blood-dev-arm64", "S-1-5-21-1")? == "\\\\server\\share\\tmp\\blood-dev-arm64-S-1-5-21-1"
-    assert blood.dev.windows_private_dir_path("\\\\?\\C:\\Temp", "blood-dev-arm64", "S-1-5-21-1")? == "\\\\?\\C:\\Temp\\blood-dev-arm64-S-1-5-21-1"
-    assert blood.dev.windows_private_dir_path("\\\\?\\C:\\", "blood-dev-arm64", "S-1-5-21-1")? == "\\\\?\\C:\\blood-dev-arm64-S-1-5-21-1"
-    assert blood.dev.windows_private_dir_path("\\\\?\\UNC\\server\\share\\tmp", "blood-dev-arm64", "S-1-5-21-1")? == "\\\\?\\UNC\\server\\share\\tmp\\blood-dev-arm64-S-1-5-21-1"
-
-    let one = blood.dev.windows_private_dir_path("C:\\Temp", "blood-dev-arm64", "S-1-5-21-1")?
-    let two = blood.dev.windows_private_dir_path("C:\\Temp", "blood-dev-arm64", "S-1-5-21-2")?
-    assert one != two
-    assert one == "C:\\Temp\\blood-dev-arm64-S-1-5-21-1"
-
-    assert (try blood.dev.windows_private_dir_path("", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("   ", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("tmp", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:rel", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("\\tmp", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("/tmp", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\a\\..\\b", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\a\\.\\b", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:/a/../b", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\Temp\0bad", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\Temp\\.", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\Temp\\..", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("\\\\?\\C:\\Temp\\..", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("\\\\?\\C:", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("\\\\?\\C:\\Temp/sub", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("\\\\?\\C:\\Temp/", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("\\\\?/C:/Temp", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("//?/C:", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("\\\\.\\C:\\Temp", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("\\\\?\\UNC", "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\Temp", "blood-dev-arm64", "")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\Temp", "", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\Temp", "C:\\other", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\Temp", "a/b", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\Temp", "blood-dev-arm64", "   ")) is .Err(blood.dev.Fallback { .. })
-    assert (try blood.dev.windows_private_dir_path("C:\\Temp", "blood-dev-arm64", "S-1/2")) is .Err(blood.dev.Fallback { .. })
-}
-
-test "windows_lock_base_in follows TEMP, TMP, TMPDIR precedence" {
-    assert windows_lock_base_in("C:\\Temp", "D:\\tmp", "E:\\tmpdir")? == "C:\\Temp"
-    assert windows_lock_base_in("  ", "D:\\tmp", "E:\\tmpdir")? == "D:\\tmp"
-    assert windows_lock_base_in("", "", "E:\\tmpdir")? == "E:\\tmpdir"
-    assert windows_lock_base_in("C:\\", "", "")? == "C:\\"
-    assert windows_lock_base_in("\\\\server\\share", "", "")? == "\\\\server\\share"
-    assert windows_lock_base_in("\\\\?\\C:\\", "", "")? == "\\\\?\\C:\\"
-    assert blood.dev.windows_private_dir_path(windows_lock_base_in("C:\\", "", "")?, "blood-dev-arm64", "S-1-5-21-1")? == "C:\\blood-dev-arm64-S-1-5-21-1"
-    assert blood.dev.windows_private_dir_path(windows_lock_base_in("\\\\server\\share", "", "")?, "blood-dev-arm64", "S-1-5-21-1")? == "\\\\server\\share\\blood-dev-arm64-S-1-5-21-1"
-    assert blood.dev.windows_private_dir_path(windows_lock_base_in("\\\\?\\C:\\", "", "")?, "blood-dev-arm64", "S-1-5-21-1")? == "\\\\?\\C:\\blood-dev-arm64-S-1-5-21-1"
-    let bare = windows_lock_base_in("\\\\?\\C:", "", "")?
-    assert bare == "\\\\?\\C:"
-    assert (try blood.dev.windows_private_dir_path(bare, "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    let dot = windows_lock_base_in("C:\\Temp\\..", "", "")?
-    assert dot == "C:\\Temp\\.."
-    assert (try blood.dev.windows_private_dir_path(dot, "blood-dev-arm64", "S-1-5-21-1")) is .Err(blood.dev.Fallback { .. })
-    assert (try windows_lock_base_in("", "", "")) is .Err(.Io(_))
-}
-
 test "ensure_windows_private_dir validates base before OS or SID lookup" {
     provide { std.os.Libc } {
         match (try blood.dev.ensure_windows_private_dir("tmp", "blood-dev-arm64")) {

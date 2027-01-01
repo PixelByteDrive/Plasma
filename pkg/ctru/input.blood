@@ -1,0 +1,76 @@
+/// Buttons, circle pad and touch screen.
+namespace ctru
+
+/// A set of 3DS buttons.
+@derive(Copy, Eq, Show)
+pub struct Keys { priv bits: u32 }
+
+pub const Keys.NONE: Keys = Keys { bits: 0 }
+pub const Keys.A: Keys = Keys { bits: 0x0000_0001 }
+pub const Keys.B: Keys = Keys { bits: 0x0000_0002 }
+pub const Keys.SELECT: Keys = Keys { bits: 0x0000_0004 }
+pub const Keys.START: Keys = Keys { bits: 0x0000_0008 }
+pub const Keys.R: Keys = Keys { bits: 0x0000_0100 }
+pub const Keys.L: Keys = Keys { bits: 0x0000_0200 }
+pub const Keys.X: Keys = Keys { bits: 0x0000_0400 }
+pub const Keys.Y: Keys = Keys { bits: 0x0000_0800 }
+/// New 3DS only.
+pub const Keys.ZL: Keys = Keys { bits: 0x0000_4000 }
+/// New 3DS only.
+pub const Keys.ZR: Keys = Keys { bits: 0x0000_8000 }
+/// The stylus is on the touch screen.
+pub const Keys.TOUCH: Keys = Keys { bits: 0x0010_0000 }
+/// Right on the D-pad or the circle pad.
+pub const Keys.RIGHT: Keys = Keys { bits: 0x1000_0010 }
+/// Left on the D-pad or the circle pad.
+pub const Keys.LEFT: Keys = Keys { bits: 0x2000_0020 }
+/// Up on the D-pad or the circle pad.
+pub const Keys.UP: Keys = Keys { bits: 0x4000_0040 }
+/// Down on the D-pad or the circle pad.
+pub const Keys.DOWN: Keys = Keys { bits: 0x8000_0080 }
+
+/// Every button in `a` or `b`.
+pub fn Keys.union(a: Keys, b: Keys) -> Keys { Keys { bits: a.bits | b.bits } }
+
+/// Whether `keys` holds any button of `wanted`.
+pub fn Keys.any(keys: Keys, wanted: Keys) -> bool { (keys.bits & wanted.bits) != 0 }
+
+/// The circle pad's offset from its centre, about -156 to 156 on each axis; `y` grows upwards.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct CirclePad { pub x: i16 = 0, pub y: i16 = 0 }
+
+/// A touch on the bottom screen, in pixels from its top left corner.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Touch { pub x: u16 = 0, pub y: u16 = 0 }
+
+/// What the player is doing this frame.
+@derive(Copy)
+pub struct Input {
+    /// Buttons pressed since the last [[poll]].
+    pub pressed: Keys
+    pub held: Keys
+    /// Buttons let go since the last [[poll]].
+    pub released: Keys
+    pub pad: CirclePad
+    /// Where the stylus is, when it touches the screen.
+    pub touch: Option<Touch>
+}
+
+/// Reads the controls. Call it once per frame: `pressed` and `released` compare with the last call.
+pub fn poll() -> Input needs { System } {
+    System.scan_input()
+    let held = Keys { bits: System.keys_held() }
+    let pad = CirclePad {}
+    System.circle_read(mut pad)
+    let at = Touch {}
+    System.touch_read(mut at)
+    Input {
+        pressed: Keys { bits: System.keys_down() }
+        held
+        released: Keys { bits: System.keys_up() }
+        pad
+        touch: if held.any(Keys.TOUCH) { .Some(at) } else { .None }
+    }
+}

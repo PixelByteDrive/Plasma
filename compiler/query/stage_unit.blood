@@ -165,8 +165,8 @@ priv fn vm_string_allocator(id: blood.link.UnitId, f: compiler.BirFunction, type
 
 /// Per-callee `blood.TARGET_OS_WORDS` liveness mask for `f` via `compiler.target_live_blocks`,
 /// probing one representative per distinct `TargetProfile.os_tag()` in `compiler.TARGET_PROFILES`.
-/// Returns `.None` when no block is cut on only a subset of OSes, or if an OS tag falls outside
-/// `blood.TARGET_OS_MASK`. Blocks dead on every OS (such as `if false { hook() }` rooting) keep
+/// Returns `.None` when no block is cut on only a subset of OSes, or if an OS tag has no
+/// `blood.TARGET_OS_WORDS` row. Blocks dead on every OS (such as `if false { hook() }` rooting) keep
 /// mask `255` so `@c_fn` and IR-called runtime hooks stay rooted. Duplicate call sites OR their
 /// masks; callees referenced outside `OpOperand.Callee` (or absent from instructions) remain `255`.
 priv fn unit_call_target_masks(
@@ -196,7 +196,6 @@ priv fn unit_call_target_masks(
             }
         }
     }
-    if seen_bits != blood.TARGET_OS_MASK { return .None }
     let any_os_cut = false
     for bi in 0..nb {
         let bm = block_masks[bi]

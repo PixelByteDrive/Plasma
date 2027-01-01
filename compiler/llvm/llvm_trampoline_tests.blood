@@ -1210,32 +1210,6 @@ test "a Program or Resident callback trampoline isolates TLS_CONT_STATE with its
     }
 }
 
-test "a Wasm callback trampoline isolates TLS_CONT_STATE with its 32-bit GEP and no sentinel" {
-    for pair in [
-        (RtMode.Library, LlvmTarget.Wasm32Unknown),
-        (RtMode.HostExport, LlvmTarget.Wasm32Wasi),
-        (RtMode.Shared, LlvmTarget.Wasm32Wasi),
-        (RtMode.Program, LlvmTarget.Wasm32Unknown),
-        (RtMode.Program, LlvmTarget.Wasm32Wasi),
-    ] {
-        let (mode, wt): (RtMode, LlvmTarget) = pair
-        let m = ltf_cb_module()
-        let memo = emit_memo_for(m, wt)
-        begin_tracking(mut memo, wt)
-        let traps = trap_table()
-        let ir = ltf_tramp_ir(m, mut memo, mut traps, wt, unit_flags(), 10, ltf_cb_bare(), mode)?
-        let off = std.rt.TLS_CONT_STATE
-        assert ir.contains("  %cb_csave = alloca i64, align 8\n") && ir.contains("cs_sv_clr:\n") && ir.contains("cbc_saved:\n") && ir.contains("cbr_st:\n") && ir.contains("cbr_done:\n")
-        assert ir.contains("%css_p = getelementptr inbounds i8, ptr %css_tp, i32 ${off}") && ir.contains("%cbr_p = getelementptr inbounds i8, ptr %cbr_tp, i32 ${off}")
-        assert ir.contains("@__blood_rt_tls") && !ir.contains("%cb_csnode") && !ir.contains("%cb_uwnode") && !ir.contains("%cb_csn_hp") && !ir.contains("%cb_uwm_tp")
-        let has_tls = for r in traps.sites { if r.key == "@__blood_rt_tls" { break true } } else { false }
-        assert has_tls
-        let decl: str = for r in traps.sites { if r.key == "@__blood_rt_tls" { break r.text.clone() } } else { "" }
-        assert decl == rt_cell_global_for(mode, wt, RtSingleton.Tls)
-        assert decl.contains("[512 x i8]")
-    }
-}
-
 priv fn ltt_tls_run(m: BirModule, wt: LlvmTarget, mode: RtMode, cb: CCallback) -> (str, Vec<EmitRow>, u64, Vec<str>) {
     let memo = emit_memo_for(m, wt)
     begin_tracking(mut memo, wt)

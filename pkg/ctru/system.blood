@@ -1,0 +1,35 @@
+/// The libctru calls this package makes, and the program's main loop.
+namespace ctru
+
+/// libctru on the running 3DS. A program wires it once, in `main`: `provide { ctru.System } { ... }`.
+pub extern service System {
+    priv fn apt_main_loop() -> bool = "aptMainLoop"
+    priv fn scan_input() = "hidScanInput"
+    priv fn keys_down() -> u32 = "hidKeysDown"
+    priv fn keys_held() -> u32 = "hidKeysHeld"
+    priv fn keys_up() -> u32 = "hidKeysUp"
+    priv fn circle_read(mut at: CirclePad) = "hidCircleRead"
+    priv fn touch_read(mut at: Touch) = "hidTouchRead"
+    priv fn console_init(screen: u32, console: Option<std.ffi.MutPtr<u8>>) -> Option<std.ffi.MutPtr<u8>> = "consoleInit"
+    priv fn set_screen_format(screen: u32, format: u32) = "gfxSetScreenFormat"
+    priv fn set_double_buffering(screen: u32, on: bool) = "gfxSetDoubleBuffering"
+    priv fn framebuffer(screen: u32, side: u32, mut width: u16, mut height: u16) -> Option<std.ffi.MutPtr<u8>> = "gfxGetFramebuffer"
+    priv fn flush_buffers() = "gfxFlushBuffers"
+    priv fn swap_screen(screen: u32, has_stereo: bool) = "gfxScreenSwapBuffers"
+    priv fn wait_for_event(event: u32, next: bool) = "gspWaitForEvent"
+    priv fn copy(to: std.ffi.MutPtr<u8>, from_bytes: [u8]) -> std.ffi.MutPtr<u8> = "memcpy"
+    priv fn output_debug(text: [u8]) -> i32 = "svcOutputDebugString"
+}
+
+/// Whether the program should keep running. Call it once per frame: it also handles the HOME menu
+/// and sleep, and answers `false` when the system asks the program to close.
+pub fn running() -> bool needs { System } { System.apt_main_loop() }
+
+/// Writes `text` to the system's debug log, which an emulator or debugger shows and a 3DS does not.
+pub fn debug_log(text: str) needs { System } { let _ = System.output_debug(text) }
+
+/// `GSPGPU_EVENT_VBlank0`, the top screen finishing a frame.
+priv const EVENT_VBLANK: u32 = 2
+
+/// Waits for the next screen refresh, about 60 times a second.
+pub fn wait_for_vblank() needs { System } { System.wait_for_event(EVENT_VBLANK, true) }

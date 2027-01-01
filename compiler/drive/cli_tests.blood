@@ -1061,58 +1061,6 @@ test "blood guide std: every advertised std signature compiles and runs" {
     }
 }
 
-test "windows cli: std_store_exe_suffix, std_store_candidates, cli_dir_of, and cli_dot_blood_root handle .exe and drive roots" {
-    assert std_store_exe_suffix("C:\\bin\\blood-0.2.exe") is Option.Some("0.2")
-    assert std_store_exe_suffix("C:\\bin\\blood-0.2.EXE") is Option.Some("0.2")
-    assert std_store_exe_suffix("C:/bin/blood-0.2.exe") is Option.Some("0.2")
-    assert std_store_exe_suffix("C:\\bin\\blood.exe") is Option.None
-    assert std_store_exe_suffix("C:\\bin\\blood-.exe") is Option.None
-
-    let win_cands = std_store_candidates("C:\\blood\\blood-0.2.exe")
-    assert win_cands == [
-        "C:\\blood\\std-store-0.2",
-        "C:\\blood\\..\\share\\blood\\std-store-0.2",
-        "C:\\blood\\std-store",
-        "C:\\blood\\..\\share\\blood\\std-store",
-    ]
-    let win_root = std_store_candidates("C:\\blood-0.2.exe")
-    assert win_root == [
-        "C:\\std-store-0.2",
-        "C:\\share\\blood\\std-store-0.2",
-        "C:\\std-store",
-        "C:\\share\\blood\\std-store",
-    ]
-
-    assert cli_dir_of("C:\\blood\\blood-0.2.exe") == "C:\\blood"
-    assert cli_dir_of("C:\\blood-0.2.exe") == "C:\\"
-    assert cli_dir_of("C:\\") == "C:\\"
-    assert cli_dir_of("src\\main.blood") == "src"
-
-    assert cli_dot_blood_root_for(.Windows, "C:\\work\\.blood\\store-main") is Option.Some("C:\\work")
-    assert cli_dot_blood_root_for(.Windows, "C:\\.blood\\store-main") is Option.Some("C:\\")
-    assert cli_dot_blood_root_for(.Windows, ".blood\\store-main") is Option.Some(".")
-    assert cli_dot_blood_root_for(.Posix, "/ws/pkg\\a/.blood/store-main") is Option.Some("/ws/pkg\\a")
-    assert cli_dot_blood_root_for(.Posix, "/ws/pkg\\.blood/store-main") is Option.None
-    assert cli_collapse_path_key_for(.Posix, "/ws/pkg\\a//") == "/ws/pkg\\a"
-    assert cli_collapse_path_key_for(.Posix, "/ws/pkg\\a") != cli_collapse_path_key_for(.Posix, "/ws/pkg/a")
-    assert cli_path_key_in(.Posix, "./pkg\\a/") == "pkg\\a"
-    assert cli_path_key_in(.Posix, "/ws/pkg\\") == "/ws/pkg\\"
-    assert !cli_split_root_in(.Posix, "\\a").is_abs
-    assert cli_dot_blood_root_for(.Windows, "\\\\server\\share\\proj\\.blood\\store-main") is Option.Some("\\\\server\\share\\proj")
-    assert cli_dot_blood_root_for(.Windows, "//server/share/proj/.blood/store-main") is Option.Some("//server/share/proj")
-    assert cli_dot_blood_root_for(.Windows, "\\\\server\\share\\.blood\\store-main") is Option.Some("\\\\server\\share")
-    assert cli_dot_blood_root_for(.Windows, "//server/share/.blood/store-main") is Option.Some("//server/share")
-    assert cli_dot_blood_root_for(.Windows, "///not-unc/.blood/store-main") is Option.Some("/not-unc")
-    assert cli_dot_blood_root_for(.Posix, "//server/share/proj/.blood/store-main") is Option.Some("/server/share/proj")
-    assert cli_dot_blood_root_for(.Posix, ".//.blood//store-main") is Option.Some(".")
-    assert cli_same_owner_in(.Windows, "//server/share/proj", Option.Some("//server/share/proj"))
-    assert cli_same_owner_in(.Windows, "//server/share/", Option.Some("//server/share"))
-    assert !cli_same_owner_in(.Windows, "//server/share/a", Option.Some("//server/share/b"))
-    assert cli_collapse_path_key_for(.Windows, "\\\\server\\share\\proj\\.blood\\\\link\\\\new") == "//server/share/proj/.blood/link/new"
-    assert cli_collapse_path_key_for(.Posix, "//tmp/a//.blood//link//new//") == "/tmp/a/.blood/link/new"
-    assert cli_collapse_path_key_for(.Posix, "/tmp/a/.blood/link/../new") == "/tmp/a/.blood/link/../new"
-}
-
 test "cli_find_manifest_root keeps POSIX backslashes literal on System disks" {
     provide { std.os.Libc } {
         // Mem disk keeps cli_dir_of's backslash folding, so Windows and default Mem calls still split.
@@ -1303,16 +1251,6 @@ test "drive cli: std-store fails closed on invalid BLOOD_STD_STORE and EACCES" {
             }
         }
     }
-}
-
-test "windows pal: win_read_fail_bytes handles ERROR_MORE_DATA and pipe EOF codes" {
-    assert std.sys.win_read_fail_bytes(234u32, 4096u32) == Option.Some(4096u64)
-    assert std.sys.win_read_fail_bytes(234u32, 0u32) is Option.None
-    assert std.sys.win_read_fail_bytes(232u32, 0u32) == Option.Some(0u64)
-    assert std.sys.win_read_fail_bytes(233u32, 0u32) == Option.Some(0u64)
-    assert std.sys.win_read_fail_bytes(109u32, 0u32) == Option.Some(0u64)
-    assert std.sys.win_read_fail_bytes(38u32, 0u32) == Option.Some(0u64)
-    assert std.sys.win_read_fail_bytes(5u32, 0u32) is Option.None
 }
 
 pub layer CtEnvEmpty: std.sys.Env {

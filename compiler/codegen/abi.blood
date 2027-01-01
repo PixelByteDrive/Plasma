@@ -35,14 +35,15 @@ pub fn c_abi_name(a: CAbi) -> str {
 
 /// How a C record crosses a call. `Hfa` is one to four same floats or short vectors in float
 /// registers; `Wide` a 16-byte aligned record of up to 16 bytes as one `i128` (an even register
-/// pair); `Word` up to 8 bytes in one word; `Pair` up to 16 in two; `Eightbytes` SysV's one or
+/// pair); `Word` up to 8 bytes in one word; `Pair` up to 16 in two; `Words` up to 64 as an array of
+/// `i32` or `i64` (32-bit ARM parameters); `Eightbytes` SysV's one or
 /// two `INTEGER`/`SSE` eightbytes; `Scalar` the exact scalar or short vector the record is, or a
 /// Win64 GPR; `Memory` a caller copy behind a plain pointer; and `ByVal` that same copy with a
 /// `byval` attribute the callee reads in place. `ZeroSized` is a record with no bytes in any
 /// register class (size 0, or only SysV `NO_CLASS` eightbytes): it crosses as no argument at all
 /// and returns `void`, never an `i0`.
 @derive(Copy)
-pub enum CPass { Hfa, Wide, Word, Pair, Eightbytes, Scalar, Memory, ByVal, ZeroSized }
+pub enum CPass { Hfa, Wide, Word, Pair, Words, Eightbytes, Scalar, Memory, ByVal, ZeroSized }
 
 /// What a scalar niche enum's dataful field is in registers, beside the enum's own scalar: the
 /// scalar itself (`Int`), an `i1` widened to the byte it is stored as (`Bool`), or a one-field

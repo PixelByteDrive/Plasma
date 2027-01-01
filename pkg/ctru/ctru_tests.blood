@@ -1,0 +1,31 @@
+namespace ctru.tests
+
+test "a direction is either the D-pad or the circle pad" {
+    let pad_up = ctru.Keys.UP
+    assert pad_up.any(ctru.Keys.UP) && !pad_up.any(ctru.Keys.DOWN)
+    assert ctru.Keys.A.union(ctru.Keys.B).any(ctru.Keys.B)
+    assert !ctru.Keys.NONE.any(ctru.Keys.A)
+}
+
+test "a frame keeps pixels where they are drawn" {
+    let red = ctru.Color { r: 200, g: 10, b: 20 }
+    let f = ctru.Frame.new(.Bottom)
+    f.fill_rect(5, 7, 2, 3, red)
+    assert f.get(5, 7) == .Some(red) && f.get(6, 9) == .Some(red)
+    assert f.get(4, 7) == .Some(ctru.Color.BLACK) && f.get(7, 7) == .Some(ctru.Color.BLACK)
+    assert f.get(5, 6) == .Some(ctru.Color.BLACK) && f.get(5, 10) == .Some(ctru.Color.BLACK)
+    assert f.get(320, 0) is .None && f.get(0, 240) is .None
+}
+
+test "a rectangle past an edge is clipped" {
+    let f = ctru.Frame.new(.Top)
+    f.fill_rect(-3, -3, 5, 5, ctru.Color.WHITE)
+    f.fill_rect(398, 238, 50, 50, ctru.Color.WHITE)
+    f.fill_rect(900, 900, 5, 5, ctru.Color.WHITE)
+    f.fill_rect(-50, 0, 10, 10, ctru.Color.WHITE)
+    let lit: u64 = 0
+    for x in 0u32..400 { for y in 0u32..240 { if f.get(x, y) == .Some(ctru.Color.WHITE) { lit += 1 } } }
+    assert lit == 8
+    f.fill(ctru.Color.WHITE)
+    assert f.get(399, 0) == .Some(ctru.Color.WHITE) && f.get(200, 239) == .Some(ctru.Color.WHITE)
+}

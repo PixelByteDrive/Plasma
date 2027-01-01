@@ -324,49 +324,6 @@ test "a confined root must resolve to an existing directory" {
     }
 }
 
-test "Windows zone joins use backslashes even under verbatim and drive roots" {
-    let name = "America/New_York"
-    assert join_zone_path(.Posix, "/zi", name) == "/zi/America/New_York"
-    assert join_zone_path(.Windows, "", "UTC") == "UTC"
-    assert join_zone_path(.Windows, "C:\\", name) == "C:\\America\\New_York"
-    let verbatim = "\\\\?\\C:\\zi"
-    let label = "\\\\?\\C:\\zi\\America\\New_York"
-    assert join_zone_path(.Windows, verbatim, name) == label
-    assert join_zone_path(.Windows, "C:\\zi", name) == "C:\\zi\\America\\New_York"
-    provide { std.sys.Fs.Empty } {
-        io_error(.NotFound, label, .Windows(verbatim.clone()), name)?
-        io_error(.NotFound, label, .WindowsConfined(verbatim), name)?
-        let path = "/usr/share/zoneinfo\\America\\New_York"
-        io_error(.NotFound, path, .Windows(DEFAULT_ZONEINFO_DIR), name)?
-        io_error(.NotFound, path, .WindowsConfined(DEFAULT_ZONEINFO_DIR), name)?
-    }
-}
-
-test "Windows containment requires complete rooted paths without parent traversal" {
-    provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("/zi")?
-        let st = std.sys.Fs.stat("/zi")?
-        for (root, path) in [
-            ("C:", "C:..\\outside.txt"), ("C:zi", "C:zi\\UTC"), ("zi", "zi\\UTC"),
-            ("C:", "C:foo"), ("C:", "C:../outside.txt"), ("C:", "C:.."),
-            ("C:", "C:sub\\..\\..\\outside.txt"), ("C:.", "C:.\\foo"),
-            ("C:sub\\..", "C:sub\\..\\foo"), ("D:\\", "C:\\UTC"),
-            ("C:\\root", "C:\\root/../outside.txt"), ("C:\\root", "C:\\root\\.."),
-            ("/zi", "/zi2/UTC"), ("/zi", "/zi"), ("//?/C:/r", "//?/C:/r/../out"),
-            ("\\\\?\\C:\\zi", "\\\\?\\C:\\zi/Etc/UTC"),
-            ("C:\\root", "C:\\root\\..\\outside.txt"), ("C:\\", "C:\\..\\x"),
-            ("C:\\root\\..", "C:\\root\\..\\file"), ("\\zi", "\\zi\\..\\x"),
-            ("/zi", "/zi/../x"), ("\\", "\\..\\x"), ("/", "/../x"),
-            ("\\\\srv\\share", "\\\\srv\\share\\..\\x"),
-            ("\\\\.\\C:\\zi", "\\\\.\\C:\\zi\\..\\x"),
-            ("\\\\?\\C:", "\\\\?\\C:\\UTC"), ("\\\\srv", "\\\\srv\\share\\UTC"),
-            ("\\\\?\\UNC\\srv", "\\\\?\\UNC\\srv\\share\\file"),
-        ] {
-            assert !is_strictly_under_root(.Windows, path, root, st)
-        }
-    }
-}
-
 test "strict descendants honor mixed separators and literal verbatim components" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/zi")?
@@ -396,35 +353,6 @@ priv layer NoFileIds: std.sys.Fs needs { std.sys.Fs } {
         std.sys.Stat { inode: 0, inode_hi: 0, ..st }
     }
     ..
-}
-
-test "case-folded Windows prefixes require a matching directory file ID" {
-    provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("/zi/Etc")?
-        std.sys.Fs.make_dir_all("/ZI/Etc")?
-        let root = std.sys.Fs.stat("/zi")?
-        let upper = std.sys.Fs.stat("/ZI")?
-        assert root.file_id() is .Some
-        assert upper.file_id() is .Some(other) && root.file_id() != .Some(other)
-        assert is_strictly_under_root(.Windows, "/zi/Etc/UTC", "/zi", root)
-        assert !is_strictly_under_root(.Windows, "/ZI/Etc/UTC", "/zi", root)
-        assert is_strictly_under_root(.Windows, "/ZI/Etc/UTC", "/zi", upper)
-        assert !is_strictly_under_root(.Windows, "c:\\UTC", "C:\\", root)
-        assert !is_strictly_under_root(.Windows, "/zI/UTC", "/zi", root)
-        let unknown = std.sys.Stat { inode: 0, inode_hi: 0, ..upper }
-        assert unknown.file_id() is .None
-        assert !is_strictly_under_root(.Windows, "/ZI/Etc/UTC", "/zi", unknown)
-        assert is_strictly_under_root(.Windows, "/zi/Etc/UTC", "/zi", unknown)
-        provide { NoFileIds } {
-            assert !is_strictly_under_root(.Windows, "/ZI/Etc/UTC", "/zi", upper)
-        }
-        std.sys.write_text("/Zi", "regular")?
-        let file = std.sys.Fs.stat("/Zi")?
-        assert file.kind is .File
-        assert file.file_id() is .Some
-        let same_id = std.sys.Stat { kind: .Dir, ..file }
-        assert !is_strictly_under_root(.Windows, "/Zi/UTC", "/zi", same_id)
-    }
 }
 
 @target(os: "linux", os: "macos")

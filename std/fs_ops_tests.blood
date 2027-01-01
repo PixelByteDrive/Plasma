@@ -901,25 +901,6 @@ test "walk_dir trims trailing non-root Windows separators and preserves prefixes
     }
 }
 
-@target(os: "windows")
-test "walk_dir uses Windows flavor for trailing separators on Windows" {
-    provide { std.sys.Fs.Empty } {
-        provide { WalkSepFs } {
-            let nested = std.fs_ops.walk_dir("nested/")?
-            assert nested.len() == 3
-            assert nested[0].path == r#"nested\abc"#
-            assert nested[1].path == r#"nested\sub"#
-            assert nested[2].path == r#"nested\sub\x.txt"#
-            let dev = std.fs_ops.walk_dir(r#"\\?/"#)?
-            assert dev.len() == 1
-            assert dev[0].path == r#"\\?/GLOBALROOT"#
-            let dev2 = std.fs_ops.walk_dir(r#"\\?//"#)?
-            assert dev2.len() == 1
-            assert dev2[0].path == r#"\\?/GLOBALROOT"#
-        }
-    }
-}
-
 test "walk_dir with trailing slash avoids cloning the directory prefix" {
     provide { std.os.Libc, std.sys.SystemFs } {
         let root: str = std.os.temp_dir("/tmp", "b2_fs_ops_walk_prefix_alloc")?

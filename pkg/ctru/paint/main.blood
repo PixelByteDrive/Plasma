@@ -1,0 +1,40 @@
+/// A paint program: the stylus draws on the bottom screen, the D-pad or circle pad moves a brush
+/// that paints while A is held, B clears, X changes the color and START exits.
+namespace ctru.paint
+
+priv const COLORS: [ctru.Color; 4] = [
+    ctru.Color { r: 230, g: 60, b: 60 }, ctru.Color { r: 60, g: 200, b: 90 },
+    ctru.Color { r: 70, g: 120, b: 240 }, ctru.Color.WHITE,
+]
+
+/// The step one direction pair asks for.
+priv fn step(back: bool, forward: bool) -> i32 {
+    if forward && !back { 2 } else if back && !forward { -2 } else { 0 }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { ctru.System } {
+        let display = ctru.Display.open(.Bottom)
+        // After opening, which clears the console.
+        std.sys.Stdio.write_out("Touch: draw    A: draw with the brush\nPad: move the brush    X: color\nB: clear    START: exit\n")?
+        let canvas = ctru.Frame.new(.Bottom)
+        let x: i32 = 160
+        let y: i32 = 120
+        let color: u64 = 0
+        let shown: u64 = 0
+        while ctru.running() {
+            let now = ctru.poll()
+            if now.pressed.any(ctru.Keys.START) { break }
+            if now.pressed.any(ctru.Keys.B) { canvas.fill(ctru.Color.BLACK) }
+            if now.pressed.any(ctru.Keys.X) { color = (color + 1) % COLORS.len() }
+            x = std.num.clamp(x + step(now.held.any(ctru.Keys.LEFT), now.held.any(ctru.Keys.RIGHT)), 0, 316)
+            y = std.num.clamp(y + step(now.held.any(ctru.Keys.UP), now.held.any(ctru.Keys.DOWN)), 0, 236)
+            if now.touch is .Some(at) { canvas.fill_rect(at.x.to_i32() - 2, at.y.to_i32() - 2, 4, 4, COLORS[color]) }
+            if now.held.any(ctru.Keys.A) { canvas.fill_rect(x, y, 4, 4, COLORS[color]) }
+            let frame = canvas.clone()
+            frame.fill_rect(x, y, 4, 4, COLORS[color])
+            if display.show(frame) { shown += 1 }
+            if shown == 60 { ctru.debug_log("ctru.paint: 60 frames shown, touch ${now.touch is .Some}, brush $x,$y") }
+        }
+    }
+}

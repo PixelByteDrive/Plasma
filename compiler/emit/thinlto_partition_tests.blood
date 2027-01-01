@@ -632,7 +632,6 @@ test "shared ThinLTO fails closed for COFF even with warm win_lld discovery and 
         let tc_cache = emit_toolchain_cache_dir()
         // Warm cached discovery, then disable direct linking and set Clang overrides; the
         // end-to-end COFF ThinLTO link must still fall back to per-DB without creating hc_win
-        // (win_lld_tests.blood covers link_win_lld_argv rejecting -flto=thin).
         assert blood.drive_core.discover_win_lld_toolchain_cached(
             tc_cache, win_clang, win_target,
         ) is .Some

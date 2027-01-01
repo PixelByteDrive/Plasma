@@ -1,0 +1,8 @@
+/// `ctru.paint`: draw on the touch screen, to try the `ctru` package on a 3DS.
+Package {
+    name: "ctru.paint"
+    src: "."
+    entry: "ctru.paint.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "ctru", allow_ffi: true }]
+}

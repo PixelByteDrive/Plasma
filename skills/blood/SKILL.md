@@ -118,7 +118,7 @@ Do not hand-roll, even small helpers: add matches with `blood pkg add <name>` to
 - **In `std`:** `std.Redacted`, `std.SecureMap`, `std.sync.SingleFlight`, `std.tasks`, `std.{tasks,sim}.SimClock`, `std.sys.Clock.{Test,Fixed}`
 - Data: kv bitmap graph sketch trie | Formats: csv toml yaml xml md svg mermaid binfmt proto cbor msgpack semver html | Archives: brotli lz4 xz zip tar snappy
 - Net: jsonrpc jwt | Text: regex diff fuzzy syntax grammar tree_sitter ansi text.font | UI/media: pty image audio flac ffv1 color materials motion noise
-- Math/crypto/time: math uint kmeans bls crypto kzg merkle secp256k1 time timeline decimal rational | OS/tools: blood_core abi git.config walk watch verify lua
+- Math/crypto/time: math uint kmeans bls crypto kzg merkle secp256k1 time timeline decimal rational | OS/tools: blood_core abi ctru git.config walk watch verify lua
 
 ## Crypto and TLS
 

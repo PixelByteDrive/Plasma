@@ -1,0 +1,14 @@
+/// `ctru`: Nintendo 3DS buttons, touch screen and software drawing over devkitPro's libctru.
+/// Link it with `blood build --target 3ds`; the pure parts test on any host.
+Package {
+    name: "ctru"
+    src: "."
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "aptMainLoop", "hidScanInput", "hidKeysDown", "hidKeysHeld", "hidKeysUp", "hidCircleRead", "hidTouchRead",
+            "consoleInit", "gfxSetScreenFormat", "gfxSetDoubleBuffering", "gfxGetFramebuffer", "gfxFlushBuffers",
+            "gfxScreenSwapBuffers", "gspWaitForEvent", "memcpy", "svcOutputDebugString",
+        ]
+    }
+}

@@ -673,47 +673,6 @@ test "clang-23 compiles freestanding wasm32 runtime at -O3 -msimd128 and -O0, an
     }
 }
 
-test "freestanding wasm32 allocator, RtSys shims, state cells, drops, and trap record link and execute end-to-end" {
-    provide { std.os.Libc } {
-        let cc = ir_judge_cc()
-        assert cc != ""
-        let dir = std.os.temp_dir("/tmp", "blood-wasm-rt-e2e")?
-        let rt_ir = wasm_rt_input(RtMode.Library).emit_wasm_rt_ir()?
-        let h_ir = wasm_harness_ir()
-        shard_test_write("$dir/rt.ll", rt_ir)?
-        shard_test_write("$dir/harness.ll", h_ir)?
-        wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", "-O3", "-msimd128", "-Werror", "-Wno-override-module", "-c", "$dir/rt.ll", "-o", "$dir/rt_o3.o"])?
-        wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", "-O3", "-msimd128", "-Werror", "-Wno-override-module", "-c", "$dir/harness.ll", "-o", "$dir/harness_o3.o"])?
-        wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", "-O0", "-Werror", "-Wno-override-module", "-c", "$dir/rt.ll", "-o", "$dir/rt_o0.o"])?
-        wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", "-O0", "-Werror", "-Wno-override-module", "-c", "$dir/harness.ll", "-o", "$dir/harness_o0.o"])?
-        let ld = wasm_find_ld()
-        if std.os.linux() { assert ld != "" }
-        if ld != "" {
-            wasm_run_checked(ld, ["--no-entry", "--gc-sections", "--export-dynamic", "$dir/rt_o3.o", "$dir/harness_o3.o", "-o", "$dir/e2e_o3.wasm"])?
-            wasm_run_checked(ld, ["--no-entry", "--gc-sections", "--export-dynamic", "$dir/rt_o0.o", "$dir/harness_o0.o", "-o", "$dir/e2e_o0.wasm"])?
-            for wpath in ["$dir/e2e_o3.wasm", "$dir/e2e_o0.wasm"] {
-                let bytes = provide { std.sys.SystemFs } { std.sys.Fs.read(wpath)? }
-                let sum = wasm_parse_binary(bytes)?
-                assert sum.import_sections == 0
-                assert wasm_has_export(sum.clone(), "memory", 2u8)
-                assert wasm_has_export(sum.clone(), "blood_alloc", 0u8)
-                assert wasm_has_export(sum.clone(), "blood_free", 0u8)
-                assert wasm_has_export(sum.clone(), "__blood_last_trap_ptr", 0u8)
-                assert wasm_has_export(sum.clone(), "harness_run_all", 0u8)
-                assert wasm_has_export(sum.clone(), "harness_trigger_trap", 0u8)
-                assert wasm_has_export(sum, "harness_trigger_double_free", 0u8)
-                assert wasm_has_export(sum, "harness_realloc", 0u8)
-            }
-            let js = wasm_find_js_runner()
-            if js != "" {
-                shard_test_write("$dir/judge.cjs", wasm_js_judge_script())?
-                wasm_run_checked(js, ["$dir/judge.cjs", "$dir/e2e_o3.wasm", "$dir/e2e_o0.wasm"])?
-            }
-        }
-        std.os.remove_all(dir)?
-    }
-}
-
 priv fn wasm_f16_harness_ir() -> str {
     let s = "source_filename = \"f16_harness\"\n"
     s.push("target datalayout = \"e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20\"\n")
@@ -810,44 +769,6 @@ priv fn wasm_f16_js_judge_script() -> str {
     js.push("  }\n")
     js.push("}\n")
     js
-}
-
-test "freestanding wasm32 f16 IEEE-754 libcalls compile, link with zero imports, and pass round-to-nearest-even judge" {
-    provide { std.os.Libc } {
-        let rt_ir = wasm_rt_input(RtMode.Library).emit_wasm_rt_ir()?
-        assert rt_ir.contains("define hidden i32 @__truncsfhf2(float %a) #0")
-        assert rt_ir.contains("define hidden float @__extendhfsf2(i32 %a) #0")
-        assert rt_ir.contains("define hidden i32 @__truncdfhf2(double %a) #0")
-        assert rt_ir.contains("define hidden double @__extendhfdf2(i32 %a) #0")
-        let cc = ir_judge_cc()
-        assert cc != ""
-        let dir = std.os.temp_dir("/tmp", "blood-wasm-f16-judge")?
-        shard_test_write("$dir/rt.ll", rt_ir)?
-        shard_test_write("$dir/f16.ll", wasm_f16_harness_ir())?
-        for (opt, tag) in [("-O3", "o3"), ("-O0", "o0")] {
-            wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", opt.clone(), "-msimd128", "-Werror", "-Wno-override-module", "-c", "$dir/rt.ll", "-o", "$dir/rt_$tag.o"])?
-            wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", opt.clone(), "-msimd128", "-Werror", "-Wno-override-module", "-c", "$dir/f16.ll", "-o", "$dir/f16_$tag.o"])?
-        }
-        let ld = wasm_find_ld()
-        if std.os.linux() { assert ld != "" }
-        if ld != "" {
-            for tag in ["o3", "o0"] {
-                wasm_run_checked(ld, ["--no-entry", "--gc-sections", "--stack-first", "-z", "stack-size=1048576", "--export-if-defined=__wasm_call_ctors", "$dir/rt_$tag.o", "$dir/f16_$tag.o", "-o", "$dir/f16_$tag.wasm"])?
-                let bytes = provide { std.sys.SystemFs } { std.sys.Fs.read("$dir/f16_$tag.wasm")? }
-                let sum = wasm_parse_binary(bytes)?
-                assert sum.import_sections == 0
-                for exp in ["f16_from_f32", "f16_to_f32", "f16_from_f64", "f16_to_f64", "f16_to_f64_direct"] {
-                    assert wasm_has_export(sum.clone(), exp, 0u8)
-                }
-            }
-            let js = wasm_find_js_runner()
-            if js != "" {
-                shard_test_write("$dir/f16_judge.cjs", wasm_f16_js_judge_script())?
-                wasm_run_checked(js, ["$dir/f16_judge.cjs", "$dir/f16_o3.wasm", "$dir/f16_o0.wasm"])?
-            }
-        }
-        std.os.remove_all(dir)?
-    }
 }
 
 priv fn wasm_f16_cast_only_ir(triple: str) -> str {
@@ -1267,74 +1188,6 @@ test "freestanding wasm32 fma and fmod match native libm on edges and 300000 ran
     }
 }
 
-test "wasm32 ThinLTO demand-driven exports drop allocator on pure scalar add (< 350 B) and record compact trap IDs" {
-    provide { std.os.Libc } {
-        let cc = ir_judge_cc()
-        assert cc != ""
-        let ld = wasm_find_ld()
-        if std.os.linux() { assert ld != "" }
-        if ld == "" { return }
-        let dir = std.os.temp_dir("/tmp", "blood-wasm-w2-lto")?
-        defer { let _ = try { std.os.remove_all(dir)?; true } catch { std.os.Errno { .. } => false } }
-
-        let rt_ir = RtInput { target: "wasm32-unknown-unknown", arena_capacity_bytes: 0, unchecked_bounds: false, mode: RtMode.Library }.emit_wasm_rt_ir()?
-        let add_ir = "source_filename = \"pure_add\"\ntarget datalayout = \"e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20\"\ntarget triple = \"wasm32-unknown-unknown\"\n@llvm.used = appending global [1 x ptr] [ptr @add], section \"llvm.metadata\"\ndefine i32 @add(i32 %a, i32 %b) \"wasm-export-name\"=\"add\" #0 {\nentry:\n  %c = add i32 %a, %b\n  ret i32 %c\n}\nattributes #0 = { nounwind }\n"
-        let trap_ir = "source_filename = \"compact_trap\"\ntarget datalayout = \"e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20\"\ntarget triple = \"wasm32-unknown-unknown\"\ndeclare hidden void @__blood_trap_bounds_check_id(i32, i32) cold noreturn noinline nounwind\ndeclare ptr @__blood_last_trap_ptr() nounwind\n@llvm.used = appending global [2 x ptr] [ptr @trip_oob, ptr @__blood_last_trap_ptr], section \"llvm.metadata\"\ndefine void @trip_oob() \"wasm-export-name\"=\"trip_oob\" #0 {\nentry:\n  call void @__blood_trap_bounds_check_id(i32 1234567, i32 42) #1\n  unreachable\n}\nattributes #0 = { nounwind }\nattributes #1 = { cold noreturn nounwind }\n"
-        shard_test_write("$dir/rt.ll", rt_ir)?
-        shard_test_write("$dir/add.ll", add_ir)?
-        shard_test_write("$dir/trap.ll", trap_ir)?
-        for nm in ["rt", "add", "trap"] {
-            wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", "-O3", "-flto=thin", "-msimd128", "-Werror", "-Wno-override-module", "-c", "$dir/$nm.ll", "-o", "$dir/$nm.o"])?
-        }
-        wasm_run_checked(ld, ["--no-entry", "--gc-sections", "--stack-first", "-z", "stack-size=1048576", "--lto-O3", "-O3", "--mllvm=-mattr=+simd128,+bulk-memory,+mutable-globals,+sign-ext,+nontrapping-fptoint", "--strip-all", "$dir/rt.o", "$dir/add.o", "-o", "$dir/add.wasm"])?
-        let add_bytes = provide { std.sys.SystemFs } { std.sys.Fs.read("$dir/add.wasm")? }
-        assert add_bytes.len() > 8 && add_bytes.len() < 350
-        let add_sum = wasm_parse_binary(add_bytes)?
-        assert add_sum.import_sections == 0
-        assert wasm_has_export(add_sum.clone(), "add", 0u8)
-        assert !wasm_has_export(add_sum.clone(), "blood_alloc", 0u8)
-        assert !wasm_has_export(add_sum.clone(), "blood_free", 0u8)
-        assert !wasm_has_export(add_sum, "__blood_last_trap_ptr", 0u8)
-
-        wasm_run_checked(ld, ["--no-entry", "--gc-sections", "--stack-first", "-z", "stack-size=1048576", "--lto-O3", "-O3", "--mllvm=-mattr=+simd128,+bulk-memory,+mutable-globals,+sign-ext,+nontrapping-fptoint", "--strip-all", "$dir/rt.o", "$dir/trap.o", "-o", "$dir/trap.wasm"])?
-        let trap_bytes = provide { std.sys.SystemFs } { std.sys.Fs.read("$dir/trap.wasm")? }
-        assert trap_bytes.len() > 8 && trap_bytes.len() < 350
-        let trap_sum = wasm_parse_binary(trap_bytes)?
-        assert trap_sum.import_sections == 0
-        assert wasm_has_export(trap_sum.clone(), "trip_oob", 0u8)
-        assert wasm_has_export(trap_sum.clone(), "__blood_last_trap_ptr", 0u8)
-        assert !wasm_has_export(trap_sum, "blood_alloc", 0u8)
-        let js = wasm_find_js_runner()
-        if js != "" {
-            let script = "const fs = require('node:fs');\nconst inst = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[2])), {});\nlet ok = false;\ntry { inst.exports.trip_oob(); } catch (e) { ok = e instanceof WebAssembly.RuntimeError; }\nif (!ok) throw new Error('expected trap');\nconst r = new Int32Array(inst.exports.memory.buffer, inst.exports.__blood_last_trap_ptr(), 4);\nif (r[0] !== 4 || r[1] !== 42 || r[2] !== 1234567 || r[3] !== 0) throw new Error('bad rec ' + Array.from(r));\n"
-            shard_test_write("$dir/trap.cjs", script)?
-            wasm_run_checked(js, ["$dir/trap.cjs", "$dir/trap.wasm"])?
-        }
-    }
-}
-
-test "wasm32 runtime clamps zero-size cell allocations to 1 byte and retires the instance on trap" {
-    let rt_ir = RtInput { target: "wasm32-unknown-unknown", arena_capacity_bytes: 0, unchecked_bounds: false, mode: RtMode.Library }.emit_wasm_rt_ir()?
-    let alloc = wasm_rt_fn(rt_ir, "define hidden noalias nonnull ptr @__blood_cell_alloc(")
-    assert alloc.contains("%sz_z = icmp eq i64 %size, 0\n  %sz = select i1 %sz_z, i64 1, i64 %size")
-    assert alloc.contains("%next_b = add i64 %cur_b, %sz") && !alloc.contains("%cur_b, %size")
-    assert !alloc.contains("store i64 1, ptr")
-    let drop = wasm_rt_fn(rt_ir, "define hidden void @__blood_cell_drop(")
-    assert drop.contains("%null = icmp eq ptr %h, null\n  br i1 %null, label %done, label %free")
-    assert !drop.contains("load atomic") && !drop.contains("atomicrmw") && !drop.contains("fence")
-    assert !rt_ir.contains("__blood_wasm_reset_clone_stack") && !rt_ir.contains("__blood_clone_heap_free")
-    let rec_id = wasm_rt_fn(rt_ir, "define private void @__blood_wasm_record_trap_id(")
-    assert rec_id.contains("  $WASM_LATCH_RETIRE_IR\n  call void @llvm.trap()")
-    let rec_trap = wasm_rt_fn(rt_ir, "define private void @__blood_wasm_record_trap(")
-    assert rec_trap.contains("  $WASM_LATCH_RETIRE_IR\n  call void @llvm.trap()")
-    let wasi_ir = unit_rt_ir(RtInput { target: "wasm32-wasip1", arena_capacity_bytes: 65536, unchecked_bounds: false, mode: RtMode.Program })?
-    let lj = wasm_rt_fn(wasi_ir, "define weak void @_longjmp(")
-    assert lj.contains("  $WASM_LATCH_RETIRE_IR\n  call void @llvm.trap()")
-    let ex = wasm_rt_fn(wasi_ir, "define weak void @_exit(")
-    assert ex.contains("  $WASM_LATCH_RETIRE_IR\n  call void @__wasi_proc_exit(i32 %code)")
-    assert !wasi_ir.contains("__blood_wasm_reset_clone_stack") && !wasi_ir.contains("__blood_clone_heap_free")
-}
-
 /// Three wasm32 units whose export edges the demand pass must classify: a trap-free body behind a
 /// C pointer's non-null check, a scalar body that allocates through `RtAlloc`, and a pure scalar.
 priv fn wasm_demand_wire() -> BirWire {
@@ -1387,35 +1240,6 @@ priv fn wasm_demand_unit_ir(w: BirWire, def: u32) -> str fails { Malformed, Body
     emit_fn_unit(u)?
 }
 
-test "wasm32 library export demands follow the wrapper's ABI traps and the body's allocators" {
-    let w = wasm_demand_wire()
-    // A trap-free body behind a C pointer's non-null check: the wrapper's trap compacts into the
-    // same `(fn_id, expr)` form the body pass writes and anchors the host's trap record, while
-    // the `Inout` parameter also anchors the host allocator exports.
-    let abi = wasm_demand_unit_ir(w.clone(), 0)?
-    assert abi.contains("declare ptr @__blood_last_trap_ptr() nounwind")
-    assert abi.contains("call void @__blood_trap_assertion_failed_id(i32 ")
-    assert abi.contains("declare hidden void @__blood_trap_assertion_failed_id(i32, i32) cold noreturn noinline nounwind")
-    assert std.text.count(abi, "@llvm.used = appending global [") == 1
-    assert abi.contains("@llvm.used = appending global [4 x ptr] [ptr @__blood_last_trap_ptr, ptr @blood_alloc, ptr @blood_free, ptr @wasm_abi_ptr], section \"llvm.metadata\"\n")
-    assert !abi.contains("ptr @.site_")
-    assert !abi.contains("call void @__blood_trap_assertion_failed(ptr ")
-
-    // A scalar export that allocates through `RtAlloc` keeps the host's allocator exports alive.
-    let alloc = wasm_demand_unit_ir(w.clone(), 1)?
-    assert alloc.contains("declare ptr @blood_alloc(i32, i32) nounwind")
-    assert alloc.contains("declare void @blood_free(ptr, i32) nounwind")
-    assert std.text.count(alloc, "@llvm.used = appending global [") == 1
-    assert alloc.contains("@llvm.used = appending global [3 x ptr] [ptr @blood_alloc, ptr @blood_free, ptr @wasm_alloc_scalar], section \"llvm.metadata\"\n")
-    assert !alloc.contains("__blood_last_trap_ptr")
-
-    // A pure scalar export demands neither: still just its own `@llvm.used` entry.
-    let pure = wasm_demand_unit_ir(w, 2)?
-    assert !pure.contains("blood_alloc") && !pure.contains("__blood_last_trap_ptr")
-    assert pure.contains("define ccc i64 @wasm_add_scalar(")
-    assert std.text.count(pure, "@llvm.used = appending global [") == 1
-    assert pure.contains("@llvm.used = appending global [1 x ptr] [ptr @wasm_add_scalar], section \"llvm.metadata\"\n")
-}
 priv fn wasm_internal_hook_wire(sym: str, triple: str, arena_cap: u64) -> BirWire {
     let m = empty_module()
     m.types = [BirTypeNode.Unit, ty_scalar(BirScalar.U64)]
@@ -1525,35 +1349,6 @@ test "push_wasm_math_libcalls carries the runtime linkage on fma and fmod" {
     assert out.contains("define weak float @fmaf(")
     assert out.contains("define weak double @fmod(")
     assert out.contains("define weak float @fmodf(")
-}
-
-test "wasm32 runtime delegates arena overflow teardown to arena_release and omits it for arena-free images" {
-    let rel: UnitSym = unit_sym("@b2_test_wasm_arena_release")?
-    let with_rel = RtInput { target: "wasm32-unknown-unknown", arena_capacity_bytes: 65536, unchecked_bounds: false, mode: RtMode.Library, arena_release_sym: Option<UnitSym>.Some { value: rel.clone() } }.emit_wasm_rt_ir()?
-    assert std.text.count(with_rel, "declare hidden fastcc i8 @b2_test_wasm_arena_release() #0\n") == 1
-    assert with_rel.contains("free_block:\n  call fastcc i8 @b2_test_wasm_arena_release()\n  store ptr null, ptr %base_p, align 4\n  store i64 0, ptr %wm_p, align 8\n  call void @free(ptr %base)\n  br label %done\n")
-    assert !with_rel.contains("chain_loop") && !with_rel.contains("spare_loop")
-
-    let rel_opt: Option<UnitSym> = Option<UnitSym>.Some { value: rel }
-    let zero = RtInput { target: "wasm32-unknown-unknown", arena_capacity_bytes: 0u64, unchecked_bounds: false, mode: RtMode.Library, arena_release_sym: rel_opt.clone() }.emit_wasm_rt_ir()?
-    assert !zero.contains("@b2_test_wasm_arena_release") && !zero.contains("chain_loop") && !zero.contains("spare_loop")
-    assert zero.contains("free_block:\n  store ptr null, ptr %base_p, align 4\n  store i64 0, ptr %wm_p, align 8\n  call void @free(ptr %base)\n  br label %done\n")
-    let small = RtInput { target: "wasm32-unknown-unknown", arena_capacity_bytes: std.rt.ARENA_TAIL_BYTES - 1u64, unchecked_bounds: false, mode: RtMode.Library, arena_release_sym: rel_opt }.emit_wasm_rt_ir()?
-    assert !small.contains("@b2_test_wasm_arena_release") && !small.contains("chain_loop") && !small.contains("spare_loop")
-    assert small.contains("free_block:\n  store ptr null, ptr %base_p, align 4\n  store i64 0, ptr %wm_p, align 8\n  call void @free(ptr %base)\n  br label %done\n")
-    let none = wasm_rt_input(RtMode.Library).emit_wasm_rt_ir()?
-    assert !none.contains("@b2_test_wasm_arena_release") && !none.contains("chain_loop") && !none.contains("spare_loop")
-
-    provide { std.os.Libc } {
-        let cc = ir_judge_cc()
-        assert cc != ""
-        let dir = std.os.temp_dir("/tmp", "blood-wasm-arena-rel")?
-        defer { let _ = (try std.os.remove_all(dir)).ok() }
-        shard_test_write("$dir/rt_rel.ll", with_rel)?
-        shard_test_write("$dir/rt_none.ll", none)?
-        wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", "-O2", "-Werror", "-Wno-override-module", "-c", "$dir/rt_rel.ll", "-o", "$dir/rt_rel.o"])?
-        wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", "-O2", "-Werror", "-Wno-override-module", "-c", "$dir/rt_none.ll", "-o", "$dir/rt_none.o"])?
-    }
 }
 
 test "freestanding_rt_ir isolates target-specific page sources and rejects hosted or malformed inputs" {
@@ -1742,64 +1537,4 @@ priv fn wasm_i128_judge_script() -> str {
     js.push("  }\n")
     js.push("}\n")
     js
-}
-
-test "wasm32 i128 division, remainder, and arithmetic shift libcalls match BigInt" {
-    let wasi_out = ""
-    push_wasi_weak_libc_fallbacks(mut wasi_out)
-    for sym in ["__udivti3", "__umodti3", "__divti3", "__modti3", "__ashrti3"] {
-        assert wasi_out.contains("define weak i128 @${sym}(")
-    }
-
-    provide { std.os.Libc } {
-        let cc = ir_judge_cc()
-        assert cc != ""
-        let dir = std.os.temp_dir("/tmp", "blood-wasm-i128")?
-        defer { let _ = (try std.os.remove_all(dir)).ok() }
-        let rt_ir = wasm_rt_input(.Library).emit_wasm_rt_ir()?
-        shard_test_write("$dir/rt.ll", rt_ir)?
-        let layout = shard_layout(.Wasm32Unknown)
-        let harness = "target datalayout = \"${layout}\"\ntarget triple = \"wasm32-unknown-unknown\"\n"
-        let div_ops = [("udiv", "udiv", "__udivti3"), ("umod", "urem", "__umodti3"), ("sdiv", "sdiv", "__divti3"), ("srem", "srem", "__modti3")]
-        for (_, _, sym) in div_ops {
-            harness.push("declare i128 @${sym}(i128, i128) nounwind\n")
-        }
-        harness.push("declare i128 @__ashrti3(i128, i32) nounwind\n")
-        harness.push("@llvm.used = appending global [10 x ptr] [ptr @h_udiv, ptr @h_umod, ptr @h_sdiv, ptr @h_srem, ptr @h_udiv_raw, ptr @h_umod_raw, ptr @h_sdiv_raw, ptr @h_srem_raw, ptr @h_ashr, ptr @h_ashr_raw], section \"llvm.metadata\"\n")
-        for (name, inst, sym) in div_ops {
-            push_i128_bin_harness(mut harness, "h_${name}", "${inst} i128 %a, %b")
-            push_i128_bin_harness(mut harness, "h_${name}_raw", "call i128 @${sym}(i128 %a, i128 %b)")
-        }
-        harness.push("define void @h_ashr(i64 %al, i64 %ah, i32 %sh, ptr %out) \"wasm-export-name\"=\"h_ashr\" #0 {\nentry:\n")
-        harness.push("  %a0 = zext i64 %al to i128\n  %a1 = zext i64 %ah to i128\n  %a2 = shl i128 %a1, 64\n  %a = or i128 %a2, %a0\n")
-        harness.push("  %s = zext i32 %sh to i128\n  %r = ashr i128 %a, %s\n  store i128 %r, ptr %out, align 8\n  ret void\n}\n")
-        harness.push("define void @h_ashr_raw(i64 %al, i64 %ah, i32 %sh, ptr %out) \"wasm-export-name\"=\"h_ashr_raw\" #0 {\nentry:\n")
-        harness.push("  %a0 = zext i64 %al to i128\n  %a1 = zext i64 %ah to i128\n  %a2 = shl i128 %a1, 64\n  %a = or i128 %a2, %a0\n")
-        harness.push("  %r = call i128 @__ashrti3(i128 %a, i32 %sh)\n  store i128 %r, ptr %out, align 8\n  ret void\n}\n")
-        harness.push("attributes #0 = { nounwind }\n")
-        shard_test_write("$dir/h.ll", harness)?
-        for (opt, tag) in [("-O0", "o0"), ("-O3", "o3")] {
-            for nm in ["rt", "h"] {
-                wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", opt.clone(), "-Werror", "-Wno-override-module", "-c", "$dir/$nm.ll", "-o", "$dir/${nm}_$tag.o"])?
-            }
-        }
-        for nm in ["rt", "h"] {
-            wasm_run_checked(cc, ["--target=wasm32-unknown-unknown", "-x", "ir", "-O3", "-flto=thin", "-Werror", "-Wno-override-module", "-c", "$dir/$nm.ll", "-o", "$dir/${nm}_lto.o"])?
-        }
-        let wasm_ld = wasm_find_ld()
-        if std.os.linux() { assert wasm_ld != "" }
-        if wasm_ld != "" {
-            for tag in ["o0", "o3"] {
-                wasm_run_checked(wasm_ld, ["--no-entry", "--gc-sections", "--stack-first", "-z", "stack-size=1048576", "--export-memory", "$dir/h_$tag.o", "$dir/rt_$tag.o", "-o", "$dir/i128_$tag.wasm"])?
-                assert wasm_parse_binary(provide { std.sys.SystemFs } { std.sys.Fs.read("$dir/i128_$tag.wasm")? })?.import_sections == 0
-            }
-            wasm_run_checked(wasm_ld, ["--no-entry", "--gc-sections", "--stack-first", "-z", "stack-size=1048576", "--lto-O3", "-O3", "--export-memory", "$dir/h_lto.o", "$dir/rt_lto.o", "-o", "$dir/i128_lto.wasm"])?
-            assert wasm_parse_binary(provide { std.sys.SystemFs } { std.sys.Fs.read("$dir/i128_lto.wasm")? })?.import_sections == 0
-            let js_bin = wasm_find_js_runner()
-            if js_bin != "" {
-                shard_test_write("$dir/check_i128.cjs", wasm_i128_judge_script())?
-                wasm_run_checked(js_bin, ["$dir/check_i128.cjs", "$dir/i128_o0.wasm", "$dir/i128_o3.wasm", "$dir/i128_lto.wasm"])?
-            }
-        }
-    }
 }

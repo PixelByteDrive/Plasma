@@ -129,6 +129,8 @@ for tests), `std.Log` (service; `log` provides sinks), `cli` (`cli.Command` CLI 
 | `audio` | sound synthesis, scores and ready-made effects | pure |
 | `audio.sfx` | sound synthesis, scores and ready-made effects | pure |
 | `color` | color spaces, corrections and `.cube` LUTs | pure |
+| `ctru` (early) | Nintendo 3DS input and drawing | `ffi` |
+| `ctru.paint` (early) | Nintendo 3DS input and drawing | `Stdio` |
 | `ffv1` (early) | reads and writes FFV1 lossless video frames | pure |
 | `flac` (early) | reads and writes FLAC audio | pure |
 | `image` | decodes, resizes and encodes images, also from C and WebAssembly | pure |

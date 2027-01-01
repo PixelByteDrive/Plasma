@@ -84,6 +84,7 @@ Gzip, Deflate and Zstandard are in `std.compress`.
 
 - `audio`, `audio.sfx`: sound synthesis, scores and ready-made effects
 - `color`: color spaces, corrections and `.cube` LUTs
+- `ctru`, `ctru.paint` (early): Nintendo 3DS input and drawing
 - `ffv1` (early): reads and writes FFV1 lossless video frames
 - `flac` (early): reads and writes FLAC audio
 - `image`, `image.cabi`: decodes, resizes and encodes images, also from C and WebAssembly

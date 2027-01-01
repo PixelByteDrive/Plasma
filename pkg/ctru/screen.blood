@@ -1,0 +1,106 @@
+/// Software drawing: a [[Frame]] of pixels in memory, and a [[Display]] that shows it.
+namespace ctru
+
+/// One of the two screens. Both are 240 pixels high.
+@derive(Copy, Eq, Show)
+pub enum Screen { Top, Bottom }
+
+pub const SCREEN_HEIGHT: u32 = 240
+
+/// The width in pixels: 400 for the top screen, 320 for the bottom.
+pub fn Screen.width(s: Screen) -> u32 { match s { .Top => 400, .Bottom => 320 } }
+
+/// The screen's `gfxScreen_t` value.
+priv fn Screen.code(s: Screen) -> u32 { match s { .Top => 0, .Bottom => 1 } }
+
+@derive(Copy, Eq, Show)
+pub struct Color { pub r: u8, pub g: u8, pub b: u8 }
+
+pub const Color.BLACK: Color = Color { r: 0, g: 0, b: 0 }
+pub const Color.WHITE: Color = Color { r: 255, g: 255, b: 255 }
+
+priv const PIXEL_BYTES: u32 = 3
+
+/// A screen's worth of pixels, `(0, 0)` at the top left. Bytes are kept the way the hardware reads
+/// them: blue, green, red, in columns from the bottom up.
+pub struct Frame { priv screen: Screen, priv bytes: Vec<u8> }
+
+/// A black frame for `screen`.
+pub fn Frame.new(screen: Screen) -> Frame {
+    Frame { screen, bytes: Vec.filled((screen.width() * SCREEN_HEIGHT * PIXEL_BYTES).to_u64(), 0u8) }
+}
+
+pub fn Frame.screen(f: Frame) -> Screen { f.screen }
+
+priv fn pixel_at(x: u32, y: u32) -> u64 { ((x * SCREEN_HEIGHT + (SCREEN_HEIGHT - 1 - y)) * PIXEL_BYTES).to_u64() }
+
+/// The pixel at `(x, y)`, or `None` outside the screen.
+pub fn Frame.get(f: Frame, x: u32, y: u32) -> Option<Color> {
+    if x >= f.screen.width() || y >= SCREEN_HEIGHT { return .None }
+    let at = pixel_at(x, y)
+    .Some(Color { b: f.bytes[at], g: f.bytes[at + 1], r: f.bytes[at + 2] })
+}
+
+/// Fills the `width` by `height` rectangle whose top left corner is `(x, y)`. Whatever lies outside
+/// the screen is skipped, so `x` and `y` may be negative.
+pub fn Frame.fill_rect(mut f: Frame, x: i32, y: i32, width: u32, height: u32, color: Color) {
+    let (left, right): (u32, u32) = clip(x, width, f.screen.width())
+    let (top, bottom): (u32, u32) = clip(y, height, SCREEN_HEIGHT)
+    if top >= bottom { return }
+    for column in left..right {
+        let at = pixel_at(column, bottom - 1)
+        for _ in top..bottom {
+            f.bytes[at] = color.b
+            f.bytes[at + 1] = color.g
+            f.bytes[at + 2] = color.r
+            at += PIXEL_BYTES.to_u64()
+        }
+    }
+}
+
+/// Fills the whole frame.
+pub fn Frame.fill(mut f: Frame, color: Color) { f.fill_rect(0, 0, f.screen.width(), SCREEN_HEIGHT, color) }
+
+/// The part of `start .. start + length` inside `0 .. limit`, as a start and an end.
+priv fn clip(start: i32, length: u32, limit: u32) -> (u32, u32) {
+    let from_at: i64 = start.to_i64()
+    let end_at: i64 = from_at + length.to_i64()
+    let most: i64 = limit.to_i64()
+    let low: i64 = if from_at < 0 { 0 } else if from_at > most { most } else { from_at }
+    let high: i64 = if end_at < low { low } else if end_at > most { most } else { end_at }
+    (low.to_u32(), high.to_u32())
+}
+
+/// A screen this program draws on.
+@derive(Copy)
+pub struct Display { priv screen: Screen }
+
+/// `GSP_BGR8_OES`, three bytes a pixel.
+priv const FORMAT_BGR8: u32 = 1
+
+/// Takes `screen` for drawing and moves the text console to the other one, which it clears. Only
+/// one screen can be drawn on at a time: opening the other moves the console back.
+pub fn Display.open(screen: Screen) -> Display needs { System } {
+    let other: Screen = match screen { .Top => .Bottom, .Bottom => .Top }
+    // First, so the console never writes to the buffer the new format replaces.
+    let _ = System.console_init(other.code(), .None)
+    System.set_screen_format(screen.code(), FORMAT_BGR8)
+    System.set_double_buffering(screen.code(), true)
+    Display { screen }
+}
+
+/// Shows `frame` and waits for the next screen refresh. Answers `false`, showing nothing, when
+/// `frame` was made for the other screen.
+pub fn Display.show(d: Display, frame: Frame) -> bool needs { System } {
+    if frame.screen != d.screen { return false }
+    let width: u16 = 0
+    let height: u16 = 0
+    let pixels = System.framebuffer(d.screen.code(), 0, mut width, mut height) ?? return false
+    // The hardware's rows are the screen's columns, so libctru reports them swapped.
+    if width.to_u64() * height.to_u64() * PIXEL_BYTES.to_u64() != frame.bytes.len() { return false }
+    let _ = System.copy(pixels, frame.bytes)
+    System.flush_buffers()
+    System.swap_screen(d.screen.code(), false)
+    wait_for_vblank()
+    true
+}
