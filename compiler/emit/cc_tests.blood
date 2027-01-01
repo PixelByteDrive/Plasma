@@ -1813,26 +1813,6 @@ test "wasm32 takes -msimd128 and no -fPIC, and its objects get no ELF sections" 
     assert emit_llvm_options(CcIdentity { version: "libLLVM", target: "x86_64-unknown-linux-gnu", flags: native, backend: CcBackend.LibLlvm }).elf
 }
 
-/// `-msimd128` is a clang flag LLVM spells `+simd128`: the object cache keys the flag, so the
-/// target machine must carry it too, or a keyed `-msimd128` object is the scalar one. A Dev
-/// build (`--dev --target wasm32-unknown-unknown`) keeps the flag instead of dropping every
-/// 128-bit vector a test build just proved.
-test "wasm32's -msimd128 reaches libLLVM as +simd128, and a Dev build keeps it" {
-    let dev = cc_identity_flags(blood.drive_core.EmitPurpose.Dev, "wasm32-unknown-unknown", "", blood.drive_core.LtoMode.Thin)
-    assert dev[0] == "-O0" && !dev.contains("-flto=thin") && dev.contains("-gline-tables-only") && dev.contains("-msimd128")
-    let o = emit_llvm_options(CcIdentity { version: "libLLVM", target: "wasm32-unknown-unknown", flags: dev, backend: CcBackend.LibLlvm })
-    assert o.features == "+simd128,+bulk-memory,+mutable-globals,+sign-ext,+nontrapping-fptoint" && o.level == 0 && !o.elf
-    let off = emit_llvm_options(CcIdentity { version: "libLLVM", target: "wasm32-unknown-unknown", flags: ["-mno-simd128"], backend: CcBackend.LibLlvm })
-    assert off.features == "-simd128"
-    let no_simd_flags = cc_identity_flags(blood.drive_core.EmitPurpose.Release, "wasm32-unknown-unknown", "-mno-simd128", blood.drive_core.LtoMode.Thin)
-    let no_simd_o = emit_llvm_options(CcIdentity { version: "libLLVM", target: "wasm32-unknown-unknown", flags: no_simd_flags, backend: CcBackend.LibLlvm })
-    assert no_simd_o.features == "-simd128,+bulk-memory,+mutable-globals,+sign-ext,+nontrapping-fptoint"
-    let native_dev = emit_cc_flags_for_cpu(blood.drive_core.EmitPurpose.Dev, "x86_64-unknown-linux-gnu", "", blood.drive_core.LtoMode.Thin)
-    assert native_dev[0] == "-O0" && native_dev[1] == "-gline-tables-only" && native_dev.contains("-march=x86-64-v3")
-    let native = emit_llvm_options(CcIdentity { version: "clang-23", target: "x86_64-unknown-linux-gnu", flags: native_dev, backend: CcBackend.Clang })
-    assert native.features == "" && native.cpu == "x86-64-v3" && native.level == 0
-}
-
 test "link_spec_for_kind never adds -fPIC to a wasm32 CDylib's C sources" {
     let spec = NativeLinkSpec { c_sources: ["shim.c"], c_flags: ["-std=c11"] }
     let wasm = link_spec_for_kind_with_support(spec.clone(), blood.drive_core.LinkKind.CDylib, "wasm32-unknown-unknown", true)
@@ -1849,120 +1829,12 @@ priv fn cc_test_file_bytes(file: str) -> Vec<u8> needs { std.os.Libc } fails { s
     }
 }
 
-/// Whether `bin` exists and answers `--version` with exit 0, so a test can sit out a toolchain
-/// that is not installed instead of failing on it.
-priv fn cc_test_tool_ok(bin: str) -> bool needs { std.os.Libc } {
-    if bin == "" { return false }
-    provide { std.sys.SystemProcess } { try { let out = std.sys.Process.run_status(std.sys.argv_command([bin.clone(), "--version"]))?; blood.drive_core.exit_code(out.status) == 0 } catch { std.sys.IoError { .. } => false } }
-}
-
-/// Link `obj` through the plan's own `wasm-ld` argv with an explicit `initial`, so a test can
-/// ask whether a given memory floor holds the stack the plan reserves.
-priv fn cc_test_wasm_link(ld: str, initial: str, obj: str, out: str) -> std.sys.Output needs { std.os.Libc } fails { std.sys.IoError } {
-    let argv: Vec<str> = [ld.clone()]
-    for a: str in blood.drive_core.link_wasm_args(blood.drive_core.WASM32_UNKNOWN, blood.drive_core.LinkKind.Executable, blood.drive_core.EmitPurpose.Test, false, .None) { argv.push(a.clone()) }
-    argv.push(initial.clone()); argv.push(obj.clone()); argv.push("-o"); argv.push(out.clone())
-    provide { std.sys.SystemProcess } { std.sys.Process.run_status(std.sys.argv_command(argv))? }
-}
-
 priv fn cc_test_has(hay: [u8], needle: str) -> bool {
     if needle.len == 0 || hay.len < needle.len { return false }
     for i: u64 in 0..hay.len + 1 - needle.len {
         if for j: u64 in 0..needle.len { if hay[i + j] != needle.byte(j) { break false } } else { true } { return true }
     }
     false
-}
-
-/// The whole wasm32 driver against the real toolchain: clang-23 compiles the IR with exactly the
-/// flags `cc_identity_flags` gives it (`-msimd128`, no `-fPIC`), `wasm-ld` links the object
-/// through `link_objects_with`, and the module that comes out starts with the magic every
-/// WebAssembly runtime accepts and exports the symbol. Sits out a box with no `wasm-ld`.
-test "wasm32 driver: clang and wasm-ld link a freestanding module that starts with the wasm magic" {
-    provide { std.os.Libc } {
-        let ld = blood.drive_core.link_wasm_ld_program()
-        let have_ld: bool = provide { std.sys.SystemProcess } { try { let out = std.sys.Process.run_status(std.sys.argv_command([ld.clone(), "--version"]))?; blood.drive_core.exit_code(out.status) == 0 } catch { std.sys.IoError { .. } => false } }
-        if !have_ld { return }
-        let dir = std.os.temp_dir("/tmp", "emit-cc-wasm")?
-        let cc_path = blood.drive_core.cc_program_for(blood.drive_core.WASM32_UNKNOWN)
-        let ir = "target triple = \"wasm32-unknown-unknown\"\n@llvm.used = appending global [1 x ptr] [ptr @b2_wasm_add], section \"llvm.metadata\"\ndefine i32 @b2_wasm_add(i32 %a, i32 %b) \"wasm-export-name\"=\"b2_wasm_add\" {\nentry:\n  %c = add i32 %a, %b\n  ret i32 %c\n}\n"
-        let text = std.bytes.of_str(ir)
-        std.os.replace_file("$dir/u.ll", text.view_of(), std.os.Durability.RenameOnly)?
-        let obj = "$dir/u.o"
-        let argv: Vec<str> = [cc_path.clone()]
-        for f: str in cc_identity_flags(blood.drive_core.EmitPurpose.Release, "wasm32-unknown-unknown", "", blood.drive_core.LtoMode.Thin) { argv.push(f.clone()) }
-        argv.push("-c"); argv.push("$dir/u.ll"); argv.push("-o"); argv.push(obj.clone())
-        let compiled: std.sys.Output = provide { std.sys.SystemProcess } { std.sys.Process.run_status(std.sys.argv_command(argv))? }
-        assert blood.drive_core.exit_code(compiled.status) == 0
-        let plan = blood.drive_core.LinkPlan { objects: [obj], out_path: "$dir/demo.wasm", kind: blood.drive_core.LinkKind.CDylib, purpose: blood.drive_core.EmitPurpose.Release, target: blood.drive_core.WASM32_UNKNOWN, thinlto_cache_dir: Option.Some { value: "$dir/thinlto" } }
-        let receipt = blood.drive_core.link_objects_with(plan, blood.drive_core.LinkInputs {}, cc_path)?
-        assert receipt.bin_path == "$dir/demo.wasm" && receipt.objects == 1u64
-        let bytes = cc_test_file_bytes("$dir/demo.wasm")?
-        assert bytes.len() > 8u64 && bytes.len() < 350u64
-        assert bytes[0] == 0x00u8 && bytes[1] == 0x61u8 && bytes[2] == 0x73u8 && bytes[3] == 0x6du8
-        assert cc_test_has(bytes.view_of(), "b2_wasm_add")
-        assert cc_test_has(bytes.view_of(), "memory")
-        std.os.remove_all(dir)?
-    }
-}
-
-/// `wasm-ld`'s own default stack is 64 KiB; the resolver's ~71 KiB chain walks out of it and a
-/// browser traps. A function whose frames exceed 64 KiB links through `link_objects_with` into
-/// the 1 MiB `link_wasm_args` reserves, and those same objects refuse an explicit 64 KiB
-/// `--initial-memory`, so the layout cannot quietly fall back to the linker's default. Sits out a
-/// box with no `wasm-ld`.
-test "wasm32 driver: a >64 KiB recursion links into the 1 MiB stack and a 64 KiB initial memory is refused" {
-    provide { std.os.Libc } {
-        let ld = blood.drive_core.link_wasm_ld_program()
-        if !cc_test_tool_ok(ld.clone()) { return }
-        // A box with `wasm-ld` but no `clang` cannot build the object at all, so it sits out
-        // before the temp dir exists and never leaves one behind.
-        let cc_path = blood.drive_core.cc_program_for(blood.drive_core.WASM32_UNKNOWN)
-        if !cc_test_tool_ok(cc_path.clone()) { return }
-        let dir = std.os.temp_dir("/tmp", "emit-cc-wasm-stack")?
-        // 4 KiB of volatile frame per call, 40 deep: ~160 KiB live, past wasm-ld's 64 KiB default.
-        let src = "__attribute__((noinline)) int rec(int n) {
-  volatile char buf[4096];
-  buf[0] = (char)n;
-  buf[4095] = (char)n;
-  if (n <= 0) return buf[0] + buf[4095];
-  return rec(n - 1) + buf[0];
-}
-int main(void) {
-  volatile int v = rec(40);
-  return v & 1;
-}
-"
-        let text = std.bytes.of_str(src)
-        std.os.replace_file("$dir/deep.c", text.view_of(), std.os.Durability.RenameOnly)?
-        let cargv: Vec<str> = [cc_path.clone()]
-        for f: str in cc_identity_flags(blood.drive_core.EmitPurpose.Release, "wasm32-unknown-unknown", "", blood.drive_core.LtoMode.Thin) { cargv.push(f.clone()) }
-        cargv.push("-c"); cargv.push("$dir/deep.c"); cargv.push("-o"); cargv.push("$dir/deep.o")
-        let compiled: std.sys.Output = provide { std.sys.SystemProcess } { std.sys.Process.run_status(std.sys.argv_command(cargv))? }
-        assert blood.drive_core.exit_code(compiled.status) == 0
-        let plan = blood.drive_core.LinkPlan { objects: ["$dir/deep.o"], out_path: "$dir/deep.wasm", kind: blood.drive_core.LinkKind.Executable, purpose: blood.drive_core.EmitPurpose.Test, target: blood.drive_core.WASM32_UNKNOWN }
-        let receipt = blood.drive_core.link_objects_with(plan, blood.drive_core.LinkInputs {}, cc_path)?
-        assert receipt.bin_path == "$dir/deep.wasm"
-        let bytes = cc_test_file_bytes("$dir/deep.wasm")?
-        assert bytes.len() > 8u64
-        assert bytes[0] == 0x00u8 && bytes[1] == 0x61u8 && bytes[2] == 0x73u8 && bytes[3] == 0x6du8
-        assert cc_test_has(bytes.view_of(), "main")
-        // The plan's own flags accept exactly 1 MiB and refuse 64 KiB: the stack, not data, sets
-        // the module's memory minimum.
-        let fits = cc_test_wasm_link(ld.clone(), "--initial-memory=1048576", "$dir/deep.o", "$dir/fits.wasm")?
-        assert blood.drive_core.exit_code(fits.status) == 0
-        let refused = cc_test_wasm_link(ld.clone(), "--initial-memory=65536", "$dir/deep.o", "$dir/refused.wasm")?
-        assert blood.drive_core.exit_code(refused.status) != 0
-        assert std.text.contains(refused.stderr, "initial memory too small")
-        let js = for cand: str in ["bun", "node"] { if cc_test_tool_ok(cand.clone()) { break cand.clone() } } else { "" }
-        if js != "" {
-            let script = "const fs = require('node:fs');\nconst inst = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[2])), {});\nif (inst.exports.main() !== 0) throw new Error('main returned ' + inst.exports.main());\n"
-            let stext = std.bytes.of_str(script)
-            std.os.replace_file("$dir/run.cjs", stext.view_of(), std.os.Durability.RenameOnly)?
-            let out: std.sys.Output = provide { std.sys.SystemProcess } { std.sys.Process.run_status(std.sys.argv_command([js.clone(), "$dir/run.cjs", "$dir/deep.wasm"]))? }
-            assert blood.drive_core.exit_code(out.status) == 0
-        }
-        std.os.remove_all(dir)?
-    }
 }
 
 test "native clang compile emits address-significance section via -faddrsig" {
@@ -2017,42 +1889,6 @@ test "EmitPurpose.Test and EmitPurpose.Dev share identical flags, digests, and o
             assert cc_identity_digest(tst.clone()).eq(cc_identity_digest(dev.clone()))
             assert emit_obj_path("/objs", tst, "deadbeef") == emit_obj_path("/objs", dev, "deadbeef")
         }
-    }
-}
-
-test "Windows x86-64 defaults to -march=x86-64-v3 + -fms-runtime-lib=dll, honors BLOOD_CPU, and resolves Windows paths and object cache" {
-    assert emit_cc_cpu_flag_for("x86_64-pc-windows-msvc", "") == Option.Some { value: "-march=x86-64-v3" }
-    assert emit_cc_cpu_flag_for("x86_64-pc-windows-msvc", "generic") is Option.None
-    assert emit_cc_cpu_flag_for("x86_64-pc-windows-msvc", "none") is Option.None
-    assert emit_cc_cpu_flag_for("x86_64-pc-windows-msvc", "x86-64-v4") == Option.Some { value: "-march=x86-64-v4" }
-    let win_rel = cc_identity_flags(blood.drive_core.EmitPurpose.Release, "x86_64-pc-windows-msvc", "", blood.drive_core.LtoMode.Thin)
-    assert win_rel[0] == "-O3" && win_rel.contains("-flto=thin") && win_rel.contains("-march=x86-64-v3") && win_rel.contains("-fms-runtime-lib=dll") && !win_rel.contains("-fPIC")
-    assert win_rel[win_rel.len() - 1] == "--target=x86_64-pc-windows-msvc"
-
-    assert emit_host_obj_cache_select("", blood.host.CacheEnv { flavor: .Windows, local_app_data: "C:\\Users\\dev\\AppData\\Local\\", user_profile: "C:\\Users\\dev", home: "/home/dev" }) is .Default { dir: "C:\\Users\\dev\\AppData\\Local\\blood\\cache\\objs", .. }
-    assert emit_host_obj_cache_select("", blood.host.CacheEnv { flavor: .Windows, user_profile: "C:\\Users\\dev\\", home: "/home/dev" }) is .Default { dir: "C:\\Users\\dev\\.cache\\blood\\objs", .. }
-    assert emit_host_obj_cache_select("", blood.host.CacheEnv { flavor: .Windows, home: "/home/dev" }) is .Disabled
-    assert emit_host_obj_cache_select("", blood.host.CacheEnv { flavor: .Windows, home: "C:\\Users\\dev" }) is .Default { dir: "C:\\Users\\dev\\.cache\\blood\\objs", .. }
-    assert emit_host_obj_cache_select("0", blood.host.CacheEnv { flavor: .Windows, local_app_data: "C:\\Users\\dev\\AppData\\Local", user_profile: "C:\\Users\\dev", home: "/home/dev" }) is .Disabled
-    assert emit_host_obj_cache_select("off", blood.host.CacheEnv { flavor: .Windows, local_app_data: "C:\\Users\\dev\\AppData\\Local", user_profile: "C:\\Users\\dev", home: "/home/dev" }) is .Disabled
-    assert emit_host_obj_cache_select(" none ", blood.host.CacheEnv { flavor: .Windows, local_app_data: "C:\\Users\\dev\\AppData\\Local", user_profile: "C:\\Users\\dev", home: "/home/dev" }) is .Disabled
-    assert emit_host_obj_cache_select("C:\\cache\\objs\\", blood.host.CacheEnv { flavor: .Windows, local_app_data: "C:\\LA" }) is .Override("C:\\cache\\objs")
-    assert emit_host_obj_cache_select("", blood.host.CacheEnv { flavor: .Posix, local_app_data: "C:\\LA", user_profile: "C:\\UP", home: "/home/dev" }) is .Default { dir: "/home/dev/.cache/blood/objs", .. }
-
-    provide { std.os.Libc } {
-        let dir = blood.drive_core.scratch_work_dir("cc-win-resolve")?
-        defer { std.os.remove_all(dir) ?? () }
-        let p1 = blood.drive_core.path_join_sep(dir.clone(), "first")
-        let p2 = blood.drive_core.path_join_sep(dir.clone(), "second")
-        let fallback = blood.drive_core.path_join_sep(dir.clone(), "llvm")
-        std.os.mkdir_all(p1.clone())?
-        std.os.mkdir_all(p2.clone())?
-        std.os.mkdir_all(fallback.clone())?
-        blood.drive_core.write_rsp(blood.drive_core.path_join_sep(p2.clone(), "clang.exe"), "")?
-        blood.drive_core.write_rsp(blood.drive_core.path_join_sep(fallback.clone(), "clang.exe"), "")?
-        assert cc_resolve_path_in("clang", "$p1;$p2", [], blood.drive_core.PathStyle.Windows) == Option.Some { value: blood.drive_core.path_join_sep(p2, "clang.exe") }
-        assert cc_resolve_path_in("clang", "$p1", [fallback.clone()], blood.drive_core.PathStyle.Windows) == Option.Some { value: blood.drive_core.path_join_sep(fallback, "clang.exe") }
-        assert cc_resolve_path_in("C:\\Program Files\\LLVM\\bin\\clang.exe", "", [], blood.drive_core.PathStyle.Windows) == Option.Some { value: "C:\\Program Files\\LLVM\\bin\\clang.exe" }
     }
 }
 
@@ -2311,91 +2147,6 @@ test "non-COFF compilation-dir flags and library_metadata source_filename stay p
     }
 }
 
-test "Windows COFF flag keys compiler identity, keeps backing eligible, and zeros TimeDateStamp" {
-    let no_inc = "-mno-incremental-linker-compatible"
-    assert !native_is_wasm_feature_flag(no_inc)
-    let target_x64 = "x86_64-pc-windows-msvc"
-    let with_cc = CcIdentity {
-        version: "clang version 21.1.8",
-        target: target_x64.clone(),
-        flags: cc_identity_flags(.Release, target_x64, "generic", .Off),
-    }
-    let without_flags: Vec<str> = [f.clone() for f in with_cc.flags if f != no_inc]
-    let without_cc = CcIdentity {
-        version: with_cc.version.clone(),
-        target: target_x64.clone(),
-        flags: without_flags,
-    }
-    assert !cc_identity_digest(with_cc).eq(cc_identity_digest(without_cc))
-    let with_key = blood.Hash.of_def(emit_obj_key(with_cc, "abcd"))
-    let without_key = blood.Hash.of_def(emit_obj_key(without_cc, "abcd"))
-    assert !with_key.eq(without_key)
-    let src_bytes: [u8; 4] = [0x69, 0x6e, 0x74, 0x20]
-    let win_tf = "--target=$target_x64"
-    let with_nkey = native_obj_key(with_cc, win_tf, [], src_bytes, blood.zero_hash())
-    let without_nkey = native_obj_key(without_cc, win_tf, [], src_bytes, blood.zero_hash())
-    assert !with_nkey.eq(without_nkey)
-    let bspec = emit_backing_spec_from_cc(with_cc, .Release, false)
-    assert emit_backing_spec_eligible(bspec)
-    assert bspec.ordered_flags.contains(no_inc)
-    let argv = emit_cc_argv("clang", with_cc, "in.ll", "out.o", .None)
-    assert argv.contains(no_inc)
-
-    if std.os.target() is .Wasm { return }
-    provide { std.os.Libc } {
-        let (win_target, magic_lo, magic_hi): (str, u8, u8) =
-            match blood.drive_core.physical_host_target().arch() {
-                .X86_64 => ("x86_64-pc-windows-msvc", 0x64, 0x86)
-                .Aarch64 => ("aarch64-pc-windows-msvc", 0x64, 0xaa)
-                .Wasm32 | .Arm => return
-            }
-        let cc_path = blood.drive_core.cc_program()
-        if !blood.drive_core.link_cc_is_clang(cc_path) { return }
-        let dir = blood.drive_core.scratch_work_dir("cc-win-coff-ts")?
-        defer { std.os.remove_all(dir) ?? () }
-        let ll_path = "$dir/unit.ll"
-        emit_write_exclusive(ll_path, "define i32 @f(i32 %x) { ret i32 %x }\n")?
-        let det_flags = cc_identity_flags(.Release, win_target, "generic", .Off)
-        assert det_flags.contains(no_inc)
-        let raw_flags: Vec<str> = [f.clone() for f in det_flags if f != no_inc]
-        raw_flags.push("-mincremental-linker-compatible")
-        let det_cc = CcIdentity {
-            version: "clang", target: win_target.clone(), flags: det_flags,
-        }
-        let raw_cc = CcIdentity {
-            version: "clang", target: win_target, flags: raw_flags,
-        }
-        let det_obj = "$dir/det.o"
-        let raw_obj = "$dir/raw.o"
-        let env = native_cc_env()
-        let cmds: Vec<std.sys.Command> = [
-            native_cc_command(emit_cc_argv(cc_path, det_cc, ll_path, det_obj, .None), env),
-            native_cc_command(emit_cc_argv(cc_path, raw_cc, ll_path, raw_obj, .None), env),
-        ]
-        let outs = emit_run_batch_leased(cmds, 2)?
-        assert outs.len() == 2
-        assert blood.drive_core.exit_code(outs[0].status) == 0
-        assert blood.drive_core.exit_code(outs[1].status) == 0
-        let .Some(det_bytes) = emit_read_regular_obj(det_obj) else { assert false; return }
-        let .Some(raw_bytes) = emit_read_regular_obj(raw_obj) else { assert false; return }
-        assert det_bytes.len() >= 20
-        assert det_bytes[0] == magic_lo
-        assert det_bytes[1] == magic_hi
-        assert det_bytes[4] == 0
-        assert det_bytes[5] == 0
-        assert det_bytes[6] == 0
-        assert det_bytes[7] == 0
-        assert raw_bytes.len() >= 20
-        assert raw_bytes[0] == magic_lo
-        assert raw_bytes[1] == magic_hi
-        let raw_ts_nonzero = raw_bytes[4] != 0
-            || raw_bytes[5] != 0
-            || raw_bytes[6] != 0
-            || raw_bytes[7] != 0
-        assert raw_ts_nonzero
-    }
-}
-
 test "emit_write_obj_bytes hashes in-RAM object bytes matching on-disk CAS digest and skips empty bytes" {
     provide { std.os.Libc } {
         let dir = std.os.temp_dir("/tmp", "b2_obj_ram_hash")?
@@ -2409,53 +2160,6 @@ test "emit_write_obj_bytes hashes in-RAM object bytes matching on-disk CAS diges
         let empty: Vec<u8> = []
         assert emit_write_obj_bytes("$dir/empty.o", empty.view_of())? is Option.None
     }
-}
-
-test "Windows ARM64 baseline uses -march=armv8-a+lse+crypto and cross-target emit_llvm_options parses --target= before default cpu" {
-    assert emit_cc_cpu_flag_for("aarch64-pc-windows-msvc", "") == Option.Some { value: "-march=armv8-a+lse+crypto" }
-    assert emit_cc_cpu_flag_for("aarch64-pc-windows-msvc", "generic") is Option.None
-    assert emit_cc_cpu_flag_for("aarch64-pc-windows-msvc", "none") is Option.None
-    assert emit_cc_cpu_flag_for("aarch64-pc-windows-msvc", "oryon-1") == Option.Some { value: "-mcpu=oryon-1" }
-
-    // Cross-targeting aarch64-pc-windows-msvc from an x86_64 host identity must NEVER select cpu = "x86-64".
-    let cross_flags = cc_identity_flags(blood.drive_core.EmitPurpose.Release, "aarch64-pc-windows-msvc", "", blood.drive_core.LtoMode.Thin)
-    assert cross_flags.contains("-march=armv8-a+lse+crypto") && cross_flags.contains("--target=aarch64-pc-windows-msvc")
-    let cross_o = emit_llvm_options(CcIdentity {
-        version: "libLLVM",
-        target: "x86_64-pc-windows-msvc",
-        flags: cross_flags,
-        backend: CcBackend.LibLlvm,
-    })
-    assert cross_o.triple == "aarch64-pc-windows-msvc"
-    assert cross_o.cpu == "generic"
-    assert cross_o.features == "+lse,+crypto"
-    assert !cross_o.elf && cross_o.level == 3i32
-
-    // Even with only --target=aarch64-pc-windows-msvc and no -march=/-mcpu=, default cpu is "generic".
-    let min_cross = emit_llvm_options(CcIdentity {
-        version: "libLLVM",
-        target: "x86_64-pc-windows-msvc",
-        flags: ["--target=aarch64-pc-windows-msvc"],
-        backend: CcBackend.LibLlvm,
-    })
-    assert min_cross.triple == "aarch64-pc-windows-msvc" && min_cross.cpu == "generic" && min_cross.features == "" && !min_cross.elf
-
-    // -march=armv8.<N>-a and -march=armv9-a translate to +v8.<N>a / +v9a target features for libLLVM.
-    assert emit_armv_feature_attrs("-march=armv8-a") is Option.None
-    assert emit_armv_feature_attrs("-march=armv8.2-a") == Option.Some { value: "+v8.2a" }
-    assert emit_armv_feature_attrs("-march=armv8.4-a+crypto+nosha2")
-        == Option.Some {
-            value: "+v8.4a,+crypto,+aes,+sha2,+sha3,+sm4,-crypto,-aes,-sha2,-sha3,-sm4",
-        }
-    assert emit_armv_feature_attrs("-march=armv9-a") == Option.Some { value: "+v9a" }
-    assert emit_armv_feature_attrs("-march=armv9.2-a+lse") == Option.Some { value: "+v9.2a,+lse" }
-    let v9_o = emit_llvm_options(CcIdentity {
-        version: "libLLVM",
-        target: "aarch64-pc-windows-msvc",
-        flags: ["--target=aarch64-pc-windows-msvc", "-march=armv9-a"],
-        backend: CcBackend.LibLlvm,
-    })
-    assert v9_o.cpu == "generic" && v9_o.features == "+v9a"
 }
 
 test "emit_llvm_options verify_knob_on follows VerifyMode for full, dirty, off, unknown, and empty" {

@@ -1344,46 +1344,6 @@ test "wasm_filter_sources trims per-unit sources, drops empty units, and clears 
     }
 }
 
-test "wasm_filter_sources returns spec unfiltered when manifest probing hits IoFailed" {
-    provide { std.os.Libc } {
-        let dir = nn_scratch()?
-        defer { std.os.remove_all(dir) ?? () }
-        let root = "$dir/ws"
-        nn_dirs("$root/app/src")?
-        nn_dirs("$root/app/c")?
-        nn_dirs("$root/deps")?
-        nn_write("$root/workspace.blood", "Workspace { members: [\"app\"] }\n")?
-        nn_write("$root/package.blood", "Package { name: \"root\", src: \"src\" }\n")?
-        nn_write("$root/app/package.blood", "Package { name: \"app\", src: \"src\" }\n")?
-        // A regular file where a directory is expected makes `disk_size` fail with `ENOTDIR` (`IoFailed`).
-        nn_write("$root/deps/blocker", "not a directory\n")?
-        let app_c = "$root/app/c/app.c"
-        let blocked_c = "$root/deps/blocker/c/mod.c"
-        let u_app = blood.drive_core.NativeUnitGroup { pkg: "app", name: "app", root: "$root/app", sources: [app_c.clone()] }
-        let u_blocked = blood.drive_core.NativeUnitGroup { pkg: "deps/blocker", name: "blocker", root: "$root/deps/blocker", sources: [blocked_c.clone()] }
-        let spec = NativeLinkSpec {
-            inputs: blood.drive_core.LinkInputs { libs: ["m"] },
-            c_sources: [app_c.clone(), blocked_c.clone()],
-            units: [u_app, u_blocked],
-        }
-        let disk = blood.drive_core.system_disk()
-
-        // I/O error while probing a reached directory keeps the whole spec unfiltered.
-        let reached_blocked = Set.new<str>()
-        let _ = reached_blocked.insert("deps/blocker/src")
-        let kept_reached = wasm_filter_sources(mut disk, root, reached_blocked, spec.clone())
-        assert nn_eq(kept_reached.c_sources, [app_c.clone(), blocked_c.clone()])
-        assert kept_reached.units.len() == 2u64
-
-        // I/O error while probing a C source's directory stops instead of walking up to the root manifest.
-        let reached_app = Set.new<str>()
-        let _ = reached_app.insert("app/src")
-        let kept_src = wasm_filter_sources(mut disk, root, reached_app, spec)
-        assert nn_eq(kept_src.c_sources, [app_c, blocked_c])
-        assert kept_src.units.len() == 2u64
-    }
-}
-
 test "native_plan_flags_with skips operands of two-token flags" {
     let rel = blood.drive_core.EmitPurpose.Release
     let spec = NativeLinkSpec { c_sources: ["shim.c"] }

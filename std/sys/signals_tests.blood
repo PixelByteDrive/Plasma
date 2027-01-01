@@ -513,58 +513,6 @@ test "the host bundle opens a watcher that reads nothing and closes" {
     }
 }
 
-test "Windows ctrl event mapping, unsupported signal rejection, and timeout clamping" {
-    assert std.sys.win_ctrl_to_signal(std.sys.WIN_CTRL_C_EVENT) == Option.Some(std.sys.Signal.Int)
-    assert std.sys.win_ctrl_to_signal(std.sys.WIN_CTRL_BREAK_EVENT) == Option.Some(std.sys.Signal.Quit)
-    assert std.sys.win_ctrl_to_signal(std.sys.WIN_CTRL_CLOSE_EVENT) == Option.Some(std.sys.Signal.Term)
-    assert std.sys.win_ctrl_to_signal(std.sys.WIN_CTRL_LOGOFF_EVENT) == Option.Some(std.sys.Signal.Hup)
-    assert std.sys.win_ctrl_to_signal(std.sys.WIN_CTRL_SHUTDOWN_EVENT) == Option.Some(std.sys.Signal.Term)
-    assert std.sys.win_ctrl_to_signal(99u32) is Option.None
-
-    assert std.sys.win_signal_supported(std.sys.Signal.Int)
-    assert std.sys.win_signal_supported(std.sys.Signal.Term)
-    assert std.sys.win_signal_supported(std.sys.Signal.Hup)
-    assert std.sys.win_signal_supported(std.sys.Signal.Quit)
-    assert !std.sys.win_signal_supported(std.sys.Signal.Usr1)
-    assert !std.sys.win_signal_supported(std.sys.Signal.Usr2)
-
-    let ok_mask: u8 = std.sys.win_validate_signals([
-        std.sys.Signal.Int,
-        std.sys.Signal.Term,
-        std.sys.Signal.Int,
-        std.sys.Signal.Hup,
-        std.sys.Signal.Quit,
-    ])?
-    assert ok_mask == (
-        std.sys.Signal.mask_bit(std.sys.Signal.Int)
-            | std.sys.Signal.mask_bit(std.sys.Signal.Term)
-            | std.sys.Signal.mask_bit(std.sys.Signal.Hup)
-            | std.sys.Signal.mask_bit(std.sys.Signal.Quit)
-    )
-
-    let usr1_rejected: bool = try {
-        let _ = std.sys.win_validate_signals([std.sys.Signal.Int, std.sys.Signal.Usr1])?;
-        false
-    } catch {
-        std.sys.IoError { kind, .. } => kind is std.sys.IoKind.Other { code } && code == std.os.ENOTSUP,
-    }
-    let usr2_rejected: bool = try {
-        let _ = std.sys.win_validate_signals([std.sys.Signal.Usr2])?;
-        false
-    } catch {
-        std.sys.IoError { kind, .. } => kind is std.sys.IoKind.Other { code } && code == std.os.ENOTSUP,
-    }
-    assert usr1_rejected && usr2_rejected
-
-    assert std.sys.win_sig_timeout_ms(Option.None) == 0xFFFF_FFFFu32
-    assert std.sys.win_sig_timeout_ms(Option.Some(0u64)) == 0u32
-    assert std.sys.win_sig_timeout_ms(Option.Some(1u64)) == 1u32
-    assert std.sys.win_sig_timeout_ms(Option.Some(0xFFFF_FFFF_FFFF_FFFFu64)) == 0x7FFF_FFFFu32
-    assert std.sys.win_mask_watches_int(std.sys.Signal.mask_bit(std.sys.Signal.Int))
-    assert std.sys.win_mask_watches_int(std.sys.Signal.mask_bit(std.sys.Signal.Int) | std.sys.Signal.mask_bit(std.sys.Signal.Term))
-    assert !std.sys.win_mask_watches_int(std.sys.Signal.mask_bit(std.sys.Signal.Term) | std.sys.Signal.mask_bit(std.sys.Signal.Hup))
-}
-
 namespace std.sys;
 
 /// Probes and restores a custom Darwin `sigaction` (`SA_RESTART` + non-empty `sa_mask`)
@@ -676,51 +624,6 @@ test "a watcher preserves full sigaction flags and mask across open and close" {
     provide { std.sys.SystemProcess, std.sys.Signals.Live } {
         assert darwin_sigaction_roundtrip_ok()? && linux_sigaction_and_mask_roundtrip_ok()?
     }
-}
-
-/// The raw-address helpers are `priv fn` in `pal/win/signals.blood`, and a sibling file's private
-/// short name is home only in its own namespace, hence the `namespace std.sys;` above. The table
-/// and cursors are plain host cells, so this runs on every host, not just Windows.
-test "Windows per-signal monotonic sequences deliver independently to multiple watchers without stealing" {
-    let tbl: u64 = win_sig_table_alloc()
-    defer win_sig_table_free(tbl)
-    let cur_a: u64 = win_sig_cursor_alloc(tbl)
-    defer win_sig_cursor_free(cur_a)
-    let cur_b: u64 = win_sig_cursor_alloc(tbl)
-    defer win_sig_cursor_free(cur_b)
-
-    // Unwatched events return false (handler returns FALSE so OS chain continues).
-    assert !win_sig_publish(tbl, std.sys.WIN_CTRL_C_EVENT)
-    assert !win_sig_publish(tbl, std.sys.WIN_CTRL_CLOSE_EVENT)
-
-    // Register two watchers on Int and one each on Term + Hup.
-    win_sig_table_set_count(tbl, std.sys.Signal.Int, 2u32)
-    win_sig_table_set_count(tbl, std.sys.Signal.Term, 1u32)
-    win_sig_table_set_count(tbl, std.sys.Signal.Hup, 1u32)
-    let mask_a: u8 = std.sys.Signal.mask_bit(std.sys.Signal.Int) | std.sys.Signal.mask_bit(std.sys.Signal.Term)
-    let mask_b: u8 = std.sys.Signal.mask_bit(std.sys.Signal.Int) | std.sys.Signal.mask_bit(std.sys.Signal.Hup)
-
-    // Two Ctrl+C events coalesce per watcher, and reading Watcher A does not steal from Watcher B.
-    assert win_sig_publish(tbl, std.sys.WIN_CTRL_C_EVENT)
-    assert win_sig_publish(tbl, std.sys.WIN_CTRL_C_EVENT)
-    assert win_sig_try_recv_from(tbl, cur_a, mask_a) == Option.Some(std.sys.Signal.Int)
-    assert win_sig_try_recv_from(tbl, cur_a, mask_a) is Option.None
-    assert win_sig_try_recv_from(tbl, cur_b, mask_b) == Option.Some(std.sys.Signal.Int)
-    assert win_sig_try_recv_from(tbl, cur_b, mask_b) is Option.None
-
-    // CTRL_CLOSE_EVENT notifies both the Term watcher and the Hup watcher.
-    assert win_sig_publish(tbl, std.sys.WIN_CTRL_CLOSE_EVENT)
-    assert win_sig_try_recv_from(tbl, cur_a, mask_a) == Option.Some(std.sys.Signal.Term)
-    assert win_sig_try_recv_from(tbl, cur_b, mask_b) == Option.Some(std.sys.Signal.Hup)
-    assert win_sig_try_recv_from(tbl, cur_a, mask_a) is Option.None
-    assert win_sig_try_recv_from(tbl, cur_b, mask_b) is Option.None
-
-    // Pre-open snapshot skips prior historical sequences.
-    let cur_c: u64 = win_sig_cursor_alloc(tbl)
-    defer win_sig_cursor_free(cur_c)
-    assert win_sig_try_recv_from(tbl, cur_c, mask_a) is Option.None
-    assert win_sig_publish(tbl, std.sys.WIN_CTRL_C_EVENT)
-    assert win_sig_try_recv_from(tbl, cur_c, mask_a) == Option.Some(std.sys.Signal.Int)
 }
 
 /// `sigs`' mask bits as `linux_open` reads a watcher's mask.

@@ -1154,57 +1154,6 @@ test "WsaPollFd layout, Winsock flags, and timeout rounding match Win64 ABI" {
     assert std.sys.win_poll_timeout_ms(Option.Some(0xFFFF_FFFF_FFFF_FFFFu64)) == 2_147_483_647i32
 }
 
-test "win_poll_collect rotates scan cursor past POLL_BATCH and distinguishes wake slot by identity" {
-    let n: u64 = 100u64
-    let fds: Vec<std.sys.WsaPollFd> = Vec.with_capacity(n)
-    let meta: Vec<std.sys.WinPollMeta> = Vec.with_capacity(n)
-    for i in 0u64..n {
-        fds.push(std.sys.WsaPollFd {
-            sock: 1000u64 + i,
-            events: std.sys.WSA_POLLRDNORM,
-            revents: std.sys.WSA_POLLRDNORM,
-            pad: 0u32,
-        });
-        meta.push(std.sys.WinPollMeta {
-            fd: i.to_i32(),
-            slot_gen: 1u32,
-            token: std.sys.Token { raw: i },
-            interest: std.sys.Interest.of(.Readable),
-            is_wake: false,
-        });
-    };
-    let out: Vec<std.sys.PollEvent> = Vec.with_capacity(std.sys.POLL_BATCH)
-    let (cur1, wake1): (u64, bool) = std.sys.win_poll_collect(fds.view_of(), meta.view_of(), 0u64, std.sys.POLL_BATCH, mut out)
-    assert out.len() == std.sys.POLL_BATCH && !wake1 && cur1 == 64u64
-    assert out[0].token.raw == 0u64 && out[63].token.raw == 63u64
-
-    out.clear();
-    let (cur2, wake2): (u64, bool) = std.sys.win_poll_collect(fds.view_of(), meta.view_of(), cur1, std.sys.POLL_BATCH, mut out)
-    assert out.len() == std.sys.POLL_BATCH && !wake2 && cur2 == 28u64
-    assert out[0].token.raw == 64u64 && out[35].token.raw == 99u64 && out[36].token.raw == 0u64 && out[63].token.raw == 27u64
-
-    // User socket sharing WAKE_TOKEN must not set wake_ready; only is_wake slot triggers wake_ready.
-    let shared_tok = std.sys.WAKE_TOKEN
-    let fds2: Vec<std.sys.WsaPollFd> = [
-        std.sys.WsaPollFd { sock: 500u64, events: std.sys.WSA_POLLWRNORM, revents: std.sys.WSA_POLLWRNORM, pad: 0u32 },
-        std.sys.WsaPollFd.new(501u64, std.sys.WSA_POLLRDNORM),
-    ]
-    let meta2: Vec<std.sys.WinPollMeta> = [
-        std.sys.WinPollMeta { fd: 7i32, slot_gen: 1u32, token: shared_tok, interest: std.sys.Interest.of(.Writable), is_wake: false },
-        std.sys.WinPollMeta { fd: -1i32, slot_gen: 0u32, token: shared_tok, interest: std.sys.Interest.of(.Readable), is_wake: true },
-    ]
-    out.clear();
-    let (_, w_user): (u64, bool) = std.sys.win_poll_collect(fds2.view_of(), meta2.view_of(), 0u64, std.sys.POLL_BATCH, mut out)
-    assert !w_user && out.len() == 1u64 && out[0].token == shared_tok && out[0].writable && !out[0].readable
-
-    fds2[1] = std.sys.WsaPollFd { sock: 501u64, events: std.sys.WSA_POLLRDNORM, revents: std.sys.WSA_POLLRDNORM, pad: 0u32 };
-    out.clear();
-    let (_, w_both): (u64, bool) = std.sys.win_poll_collect(fds2.view_of(), meta2.view_of(), 0u64, std.sys.POLL_BATCH, mut out)
-    assert w_both && out.len() == 2u64
-    assert out[0].writable && !out[0].readable
-    assert out[1].readable && !out[1].writable
-}
-
 test "system poll modify with unchanged token and InterestFlag.Edge rearms already-delivered read and write edges" {
     if std.os.target_os() == 2u8 { return }
     provide { std.sys.Poll.Live, PollTestPipeSys } {

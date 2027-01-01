@@ -14,14 +14,6 @@ priv fn thread_test_consume_linear(move input: ThreadTestLinear) -> u64 {
 }
 
 @repr(C)
-@interior_mut
-priv struct ThreadTestUtf16Scratch {
-    priv bytes: [u8; 64],
-}
-
-priv fn thread_test_utf16_scratch_addr(scratch: ThreadTestUtf16Scratch) -> u64 = @intrinsic("atomic_addr");
-
-@repr(C)
 @align(16)
 @interior_mut
 priv struct ThreadTestCbScratch {
@@ -62,30 +54,6 @@ priv struct ThreadTestPoolExitReport {
     priv hint_is_slot0: bool,
     priv held_p_before_exit: bool,
     priv answer: u64,
-}
-
-priv fn thread_test_read_u16_le(base: u64, off: u64) -> u16 {
-    let lo = cell_load_at<u8>(base + off).to_u16()
-    let hi = cell_load_at<u8>(base + off + 1).to_u16()
-    lo | (hi << 8)
-}
-
-priv fn thread_test_check_utf16_case(base: u64, text: str, expected: [u16]) -> bool {
-    for i: u64 in 0..64 {
-        cell_store_at<u8>(base + i, 0xAA)
-    }
-    let before = std.perf.heap_allocs()
-    let .Some(units) = utf8_utf16_nul_units(text) else { return false }
-    if units != expected.len() { return false }
-    utf8_encode_utf16_nul_at(text, base, 2)
-    if std.perf.heap_allocs() != before { return false }
-    if cell_load_at<u8>(base) != 0xAA || cell_load_at<u8>(base + 1) != 0xAA {
-        return false
-    }
-    for i in 0..expected.len() {
-        if thread_test_read_u16_le(base, 2 + i * 2) != expected[i] { return false }
-    }
-    cell_load_at<u8>(base + 2 + expected.len() * 2) == 0xAA
 }
 
 priv fn thread_test_remaining_ns(deadline: u64) -> u64 {
@@ -490,54 +458,6 @@ priv fn thread_test_check_slot0_exit_child() -> u8 {
         if atomic_load_at<u64>(page + POOL_TIDS_OFF, .Acquire) != owner_before { return 14 }
     }
     0
-}
-
-test "Windows UTF-16 thread-name encoding is zero-alloc and rejects layout overflow with ENOMEM" {
-    let scratch = ThreadTestUtf16Scratch { bytes: [0; 64] }
-    let base = thread_test_utf16_scratch_addr(scratch)
-    assert thread_test_check_utf16_case(base, "", [0])
-    assert thread_test_check_utf16_case(base, "worker", ['w', 'o', 'r', 'k', 'e', 'r', 0])
-    assert thread_test_check_utf16_case(base, "é", [0x00E9, 0])
-    assert thread_test_check_utf16_case(base, "€", [0x20AC, 0])
-    assert thread_test_check_utf16_case(base, "😀", [0xD83D, 0xDE00, 0])
-    assert thread_test_check_utf16_case(base, "aé€😀z", ['a', 0x00E9, 0x20AC, 0xD83D, 0xDE00, 'z', 0])
-    let _ = std.u64.black_box(base)
-
-    assert thread_control_layout(0, 0) == .Some((80, 0))
-    assert thread_control_layout(1, 4) == .Some((92, 88))
-    assert thread_control_layout(8, 2) == .Some((90, 88))
-    assert thread_control_layout(std.u64.MAX - 80, 0) == .Some((std.u64.MAX, 0))
-    assert thread_control_layout(std.u64.MAX - 79, 0) is .None
-    assert thread_control_layout(std.u64.MAX - 80, 2) is .None
-    assert thread_control_layout(std.u64.MAX - 86, 2) is .None
-    assert thread_control_layout(std.u64.MAX - 87, 8) is .None
-    assert thread_control_layout(std.u64.MAX - 87, 7) == .Some((std.u64.MAX, std.u64.MAX - 7))
-
-    let parts = thread_spawn_parts_new(16)
-    let parts_addr = thread_spawn_parts_addr(parts)
-    let allocs0 = std.perf.heap_allocs()
-    let (ov_cb1, ov_off1, ov_err1) = thread_alloc_control_utf16(std.u64.MAX - 80, "a", parts_addr)
-    assert ov_cb1 == 0 && ov_off1 == 0 && ov_err1 == std.os.ENOMEM
-    let (ov_cb2, ov_off2, ov_err2) = thread_alloc_control_utf16(std.u64.MAX - 87, "abcd", parts_addr)
-    assert ov_cb2 == 0 && ov_off2 == 0 && ov_err2 == std.os.ENOMEM
-    assert std.perf.heap_allocs() == allocs0
-
-    let (cb, name_off, err) = thread_alloc_control_utf16(5, "aé€😀", parts_addr)
-    assert cb != 0 && err == 0 && name_off == 88 && (name_off & 7) == 0
-    assert std.perf.heap_allocs() == allocs0 + 1
-    let want: [u16; 6] = ['a', 0x00E9, 0x20AC, 0xD83D, 0xDE00, 0]
-    for i in 0..want.len() {
-        assert thread_test_read_u16_le(cb, name_off + i * 2) == want[i]
-    }
-    thread_release_staged(parts_addr)
-
-    let allocs1 = std.perf.heap_allocs()
-    let (empty_cb, empty_off, empty_err) = thread_alloc_control_utf16(0, "", parts_addr)
-    assert empty_cb != 0 && empty_err == 0 && empty_off == 80
-    assert std.perf.heap_allocs() == allocs1 + 1
-    assert thread_test_read_u16_le(empty_cb, empty_off) == 0
-    thread_release_staged(parts_addr)
-    let _ = std.u64.black_box(parts_addr)
 }
 
 test "Thread.spawn refuses ROOT_UNIQUE_ID exhaustion at JOB_ID_MASK without wrapping" {

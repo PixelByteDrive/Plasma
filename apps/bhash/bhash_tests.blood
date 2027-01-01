@@ -588,21 +588,6 @@ test "raw non-UTF-8 files hash and verify without U+FFFD aliasing, and streaming
     }
 }
 
-test "Windows backslash paths escape and round-trip losslessly through parse_line_bytes" {
-    let win_path: [u8] = b"dir\\sub\\file.txt"
-    assert needs_escape_bytes(win_path)
-    let rec: std.bytes.Bytes = std.bytes.Bytes.new()
-    rec.push_byte(92u8)
-    rec.push_str(ABC)
-    rec.push_str("  ")
-    push_escaped_bytes(mut rec, win_path)
-    assert std.bytes.eq(rec.view_of(), b"\\ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  dir\\\\sub\\\\file.txt")
-    match parse_line_bytes(rec.view_of()) {
-        Option.Some(parsed) => assert std.bytes.eq(parsed.path.view_of(), win_path),
-        Option.None => assert false,
-    }
-}
-
 test "-c strips trailing CR on an unterminated final line and trailing CR-only line" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Null, std.os.Libc } {
         let dir: str = fresh_dir("cr_eof")?

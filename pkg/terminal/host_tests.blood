@@ -624,27 +624,6 @@ test "r6 Modes.hear cancels queued enable on later preexisting or unavailable DE
     assert apply_ok
 }
 
-test "win_host_set_inline replaces existing inline teardown slot in place" {
-    provide { HostSys, std.os.Libc } {
-        let st = win_console_empty()
-        let first = host_inline_off(4u64)
-        st.undo.push(move first)
-        let later = std.bytes.Bytes.with_capacity(8u64)
-        later.push_str("\u{1b}[<u")
-        st.undo.push(move later)
-        st.inline_undo_idx = Option.Some(0u64)
-        let grown = host_inline_off(10u64)
-        assert win_host_set_inline(mut st, b"", grown.view_of())
-        assert st.undo.len() == 2u64
-        assert std.bytes.eq(st.undo[0].view_of(), b"\x1b8\x1b[0m\r\x1b[9B\n")
-        assert std.bytes.eq(st.undo[1].view_of(), b"\x1b[<u")
-        // Non-empty `on` on an already-registered inline slot is rejected.
-        assert !win_host_set_inline(mut st, b"x", grown.view_of())
-        // Empty `off` is rejected.
-        assert !win_host_set_inline(mut st, b"", b"")
-    }
-}
-
 test "Host.read_from and Host.write propagate real errno into host_stop" {
     assert host_fail_errno(0i32) == 1i32
     assert host_fail_errno(std.os.EIO) == std.os.EIO

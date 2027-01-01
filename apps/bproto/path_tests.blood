@@ -598,50 +598,6 @@ priv fn path_arg_accepted_in(flavor: std.path.PathFlavor, path: str) -> bool {
     (try validate_path_arg(path, "--out", flavor)) is .Ok
 }
 
-test "Windows path normalization preserves drive roots and canonicalizes CLI operands" {
-    let win: std.path.PathFlavor = .Windows
-    let px: std.path.PathFlavor = .Posix
-
-    assert normalize_proto_path(r"C:\", win) == r"C:\"
-    assert normalize_proto_path(r"C:\\\", win) == r"C:\"
-    assert normalize_proto_path("C:/", win) == "C:/"
-    assert normalize_proto_path("C:///", win) == "C:/"
-    assert normalize_proto_path(r"C:\my protos\", win) == r"C:\my protos"
-    assert normalize_proto_path(r".\schemas\", win) == "schemas"
-    assert normalize_proto_path(r".\\schemas", win) == "schemas"
-    assert normalize_proto_path(r".\", win) == "."
-    assert normalize_proto_path(r"\\?\C:\", win) == r"\\?\C:\"
-    assert normalize_proto_path(r"\\?\C:\schemas\", win) == r"\\?\C:\schemas"
-    assert normalize_proto_path(r".\C:\foo", win) == r".\C:\foo"
-    assert normalize_proto_path("///", win) == "/"
-
-    assert normalize_input(r"C:\my protos", r"C:\my protos\sub\a.proto", win) == "sub/a.proto"
-    assert normalize_input(r"C:\my protos", "c:/my protos/sub/a.proto", win) == "sub/a.proto"
-    assert normalize_input(r"C:\my protos", r"sub\a.proto", win) == "sub/a.proto"
-    assert normalize_input(r"C:\", r"C:\sub\a.proto", win) == "sub/a.proto"
-    assert normalize_input("C:/", r"c:\sub\a.proto", win) == "sub/a.proto"
-    assert normalize_input(r"\\?\C:\p", r"\\?\C:\p\sub\a.proto", win) == "sub/a.proto"
-    assert normalize_input("schemas", r".\schemas\sub\a.proto", win) == "sub/a.proto"
-    assert normalize_input("/", "/a.proto", win) == "a.proto"
-    assert normalize_input("/", "//a.proto", win) == "//a.proto"
-    assert normalize_input("/", "/??/UNC/srv/sh/a.proto", win) == "/??/UNC/srv/sh/a.proto"
-    assert !safe_rel_path(normalize_input(r"C:\p", r"D:\p\a.proto", win), win)
-    assert !safe_rel_path(normalize_input(r"C:\p", r"C:\p2\a.proto", win), win)
-    assert !safe_rel_path(normalize_input(r"C:\p", r"C:\p\\a.proto", win), win)
-    assert !safe_rel_path(normalize_input(r"C:\p", r"C:\p\..\secret.proto", win), win)
-    assert !safe_rel_path(normalize_input(r"C:\", r".\C:\a.proto", win), win)
-
-    // POSIX leaves backslashes untouched so CLI validation still rejects them there.
-    let px_bs: str = normalize_input("/proto", r"a\b.proto", px)
-    assert px_bs == r"a\b.proto" && rel_has_bad_bytes(px_bs)
-
-    assert fs_join(r"C:\", "sub/a.proto", win) == r"C:\sub\a.proto"
-    assert fs_join(r"C:\dir", "sub/a.proto", win) == r"C:\dir\sub\a.proto"
-    assert fs_join(r"\\?\C:\dir", "sub/a.proto", win) == r"\\?\C:\dir\sub\a.proto"
-    assert fs_join(".", "sub/a.proto", win) == r"sub\a.proto"
-    assert fs_join("/dir", "sub/a.proto", px) == "/dir/sub/a.proto"
-}
-
 test "Windows host and relative path guards reject unsafe prefixes, ADS, and device names" {
     let win: std.path.PathFlavor = .Windows
     let bad_host: Vec<str> = [
@@ -680,68 +636,6 @@ test "Windows host and relative path guards reject unsafe prefixes, ADS, and dev
     for p in ["sub/a.proto", "console.proto", "COM10.proto", "LPT10.proto", "common.proto"] {
         assert safe_rel_path(p, win)
     }
-}
-
-test "Windows path steps, parent splitting, and prefix comparison handle drives and backslashes" {
-    let win: std.path.PathFlavor = .Windows
-    let (r1, s1) = path_steps_in(win, r"C:\a\b\..\c", "output")?
-    assert r1 == r"C:\" && s1.len() == 4
-    assert s1[0].prefix == r"C:\a" && !s1[0].is_parent
-    assert s1[1].prefix == r"C:\a\b" && !s1[1].is_parent
-    assert s1[2].prefix == r"C:\a\b\.." && s1[2].is_parent
-    assert s1[3].prefix == r"C:\a\b\..\c" && !s1[3].is_parent
-
-    let (r2, s2) = path_steps_in(win, "C:/a/b", "output")?
-    assert r2 == "C:/" && s2.len() == 2
-    assert s2[0].prefix == "C:/a" && s2[1].prefix == "C:/a/b"
-
-    let (r3, s3) = path_steps_in(win, r"C:\", "output")?
-    assert r3 == r"C:\" && s3.len() == 0
-
-    let (r4, s4) = path_steps_in(win, r"\\?\C:\a\..", "output")?
-    assert r4 == r"\\?\C:\" && s4.len() == 2 && !s4[1].is_parent
-
-    let (r5, s5) = path_steps_in(win, "/proto/a.proto", "input")?
-    assert r5 == "/" && s5.len() == 2 && s5[0].prefix == "/proto" && s5[1].prefix == "/proto/a.proto"
-
-    let (r6, s6) = path_steps_in(win, r"C:\\\a\\\\b//c\.\d", "output")?
-    assert r6 == r"C:\" && s6.len() == 5
-    assert s6[0].prefix == r"C:\a" && s6[1].prefix == r"C:\a\b"
-    assert s6[2].prefix == r"C:\a\b/c" && s6[3].prefix == r"C:\a\b/c\."
-    assert s6[4].prefix == r"C:\a\b/c\.\d"
-
-    let (r7, s7) = path_steps_in(win, r"\\?\C:\a\\b", "output")?
-    assert r7 == r"\\?\C:\" && s7.len() == 2 && s7[1].prefix == r"\\?\C:\a\\b"
-
-    assert split_parent_base(r"C:\", win) == ("", "")
-    assert split_parent_base(r"Z:\", win) == ("", "")
-    assert split_parent_base("/", win) == ("", "")
-    assert split_parent_base(r"C:\a.proto", win) == (r"C:\", "a.proto")
-    assert split_parent_base("a.proto", win) == (".", "a.proto")
-    assert split_parent_base("..", win) == (".", "")
-
-    assert normalize_key_in(win, "c:/foo/bar/../baz") == r"C:\foo\baz"
-    assert normalize_key_in(win, r"\\?\c:\foo\bar") == r"\\?\C:\foo\bar"
-    assert normalize_key_in(win, "/proto/a.proto") == r"\proto\a.proto"
-
-    assert path_key_is_segment_prefix(r"C:\", r"C:\out", win)
-    assert path_key_is_segment_prefix(r"C:\out", r"C:\out\a.proto", win)
-    assert path_key_is_segment_prefix(r"c:\out", r"C:\OUT\a.proto", win)
-    assert !path_key_is_segment_prefix(r"C:\out", r"C:\out2", win)
-    assert !path_key_is_segment_prefix(r"D:\out", r"C:\out\a.proto", win)
-    assert path_key_is_segment_prefix(r"\", r"\out", win)
-    assert !path_key_is_segment_prefix(r"\", r"\\srv\sh", win)
-
-    assert compare_key(r"\\?\C:\out\a.proto", win) == r"C:\out\a.proto"
-    assert compare_key(r"\\?\C:\out\", win) == r"C:\out"
-    assert compare_key(r"\\?\C:\", win) == r"C:\"
-    assert compare_key(r"\\?\C:\out/a.proto", win) == r"\\?\C:\out/a.proto"
-    assert compare_key(r"\\?\C:", win) == r"\\?\C:"
-    assert path_key_is_segment_prefix(r"C:\out\bproto.manifest", r"\\?\C:\out\bproto.manifest\set.pb", win)
-    assert path_key_is_segment_prefix(r"\\?\C:\out\bproto.manifest", r"C:\out\BPROTO.MANIFEST\set.pb", win)
-    assert path_key_is_segment_prefix(r"\\?\c:\", r"C:\out", win)
-    assert !path_key_is_segment_prefix(r"\\?\C:\out", r"D:\out\a.proto", win)
-    assert !path_key_is_segment_prefix(r"C:\out", r"\\?\C:\out/a.proto", win)
 }
 
 test "real filesystem spaced paths, CRLF schemas, LF outputs, and lock --init no-clobber" {

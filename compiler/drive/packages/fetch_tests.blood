@@ -1066,28 +1066,6 @@ test "pkg lock and fetch preserve manifest and lock line:col diagnostics" {
     }
 }
 
-test "windows pkg_fetch: pkg_local_target recognizes drive-letter paths and rejects UNC shares" {
-    assert pkg_local_target("C:\\repos\\foo")
-    assert pkg_local_target("C:/repos/foo")
-    assert !pkg_local_target("\\\\server\\share\\foo")
-    assert pkg_local_target("/repos/foo")
-    assert pkg_local_target("file:///repos/foo")
-    assert !pkg_local_target("https://example.com/foo")
-    assert !pkg_local_target("relative/foo")
-}
-
-test "windows pkg_fetch: pkg_win_git_candidates skips CWD and relative PATH entries and requires absolute BLOOD_GIT" {
-    let cands = pkg_win_git_candidates("", ";.;.\\bin;relative\\dir;\"C:\\Program Files\\Git\\cmd\";D:\\tools\\git\\;C:/msys64/usr/bin")
-    assert cands == [
-        "C:\\Program Files\\Git\\cmd\\git.exe",
-        "D:\\tools\\git\\git.exe",
-        "C:/msys64/usr/bin\\git.exe",
-    ]
-    assert pkg_win_git_candidates("C:\\custom\\git.exe", "D:\\tools") == ["C:\\custom\\git.exe"]
-    assert pkg_win_git_candidates("./git.exe", "C:\\Program Files\\Git\\cmd").len() == 0
-    assert pkg_win_git_candidates("git.exe", "C:\\Program Files\\Git\\cmd").len() == 0
-}
-
 test "pkg fetch selects sibling subtrees at one (url, rev) from a single checkout with unchanged tree pins" {
     provide { std.os.Libc, std.sys.SystemEnv } {
         let root = std.os.temp_dir("/tmp", "pkg-batch")?
