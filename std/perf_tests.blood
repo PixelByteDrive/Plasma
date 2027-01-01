@@ -1077,7 +1077,7 @@ test "WinProcessMemoryCounters matches Win64 72-byte layout and decodes working-
     assert win_pmc_peak_working_set(populated) == Option<u64>.Some(16_777_216u64);
 
     let pid: i32 = perf_getpid();
-    assert if std.os.target_os() == 3u8 { pid == 0i32 } else { pid > 0i32 };
+    assert if std.os.target_os() >= 3u8 { pid == 0i32 } else { pid > 0i32 };
 }
 
 test "retry_eintr_8 retries up to 8 EINTRs and stops on non-EINTR" {

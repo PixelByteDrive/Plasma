@@ -636,7 +636,7 @@ priv fn os_prune_match_guard(run_foreign: bool) -> u8 {
             if run_foreign { let _ = provide { OsPruneWindowsOnly } { OsPruneWindowsOnly.probe() } }
             2u8
         }
-        .Wasm => {
+        .Wasm | .Horizon => {
             if run_foreign { let _ = provide { OsPruneWasmOnly } { OsPruneWasmOnly.probe() } }
             3u8
         }
@@ -670,10 +670,12 @@ test "std.os.target() matches std.os.target_os(), derives Eq/Ord/Hash/Show/Pack,
     assert (t == .MacOs) == (raw == 1u8)
     assert (t == .Windows) == (raw == 2u8)
     assert (t == .Wasm) == (raw == 3u8)
+    assert (t == .Horizon) == (raw == 4u8)
     assert (t is .Linux) == std.os.linux()
     assert (t is .MacOs) == std.os.macos()
     assert (t is .Windows) == std.os.windows()
     assert std.os.Os.Linux < std.os.Os.MacOs && std.os.Os.MacOs < std.os.Os.Windows && std.os.Os.Windows < std.os.Os.Wasm
+        && std.os.Os.Wasm < std.os.Os.Horizon
     let shown: str = ""
     std.Show.show(std.os.Os.Windows, mut shown)
     assert shown == "Os.Windows"
@@ -772,6 +774,7 @@ test "os_from_tag and dns_eai_for_os cover all std.os.Os variants and tag fallba
     assert os_from_tag(1u8) == std.os.Os.MacOs
     assert os_from_tag(2u8) == std.os.Os.Windows
     assert os_from_tag(3u8) == std.os.Os.Wasm
+    assert os_from_tag(4u8) == std.os.Os.Horizon
     assert os_from_tag(255u8) == std.os.Os.Wasm
     assert os_from_tag(std.os.target_os()) == std.os.target()
     assert dns_eai_for_os(std.os.Os.Linux).noname == -2
@@ -934,6 +937,7 @@ test "retry_openat_creat retries macOS O_CREAT ENOENT within bound and gates str
         (std.os.Os.Linux, creat),
         (std.os.Os.Windows, creat),
         (std.os.Os.Wasm, creat),
+        (std.os.Os.Horizon, creat),
     ] {
         let calls: u64 = 0
         let got = try retry_openat_creat(os, flags, { =>

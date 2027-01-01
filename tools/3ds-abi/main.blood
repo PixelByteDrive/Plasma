@@ -152,6 +152,7 @@ pub fn b_tagged(lead: i32, move v: Tagged, tag: i32, f: f64, move w: Tagged) -> 
 }
 
 pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.open_console()
     let failed: Vec<str> = []
     let from_c: u32 = provide { C } {
         let b1 = C.b1(5, move B1 { a: 1u8 }, 7, 0.25, move B1 { a: 20u8 })
@@ -189,4 +190,5 @@ pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("Blood to C: ${failed.len()} of 14 shapes failed\n")?
     for name in failed { std.sys.Stdio.write_out("$name\n")? }
     std.sys.Stdio.write_out("C to Blood: failure bits $from_c (0 is a pass)\nPress START to exit\n")?
+    std.sys.Stdio.wait_for_start()
 }

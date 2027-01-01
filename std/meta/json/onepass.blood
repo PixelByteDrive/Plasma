@@ -516,7 +516,7 @@ priv fn json_onepass_struct(mut b: std.meta.Builder, s: std.meta.Schema, cx: Jso
         let p0_val = quote { $(skip_ws)($bytes, $at) }
         let prefix = std.meta.let_expr(mut b, "j_p0", u, p0_val, cont)
         let body = quote {
-            if !(std.os.target() is std.os.Os.Wasm) {
+            if !(std.os.target() is std.os.Os.Wasm) && !(std.os.target() is std.os.Os.Horizon) {
                 $prefix
                 $ef = $end
             }

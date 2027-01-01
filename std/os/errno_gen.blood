@@ -1,5 +1,5 @@
-/// The `errno` code of every name std knows, hand-maintained across Linux, macOS, and Windows
-/// (MSVC UCRT `<errno.h>`), together with the `strerror` text for it. `ERRNO_ROWS` below is
+/// The `errno` code of every name std knows, hand-maintained across Linux, macOS, Windows
+/// (MSVC UCRT `<errno.h>`) and newlib (the 3DS), together with the `strerror` text for it. `ERRNO_ROWS` below is
 /// derived from `ERRNO_SPECS`, so names, codes, and messages are stated once.
 namespace std;
 
@@ -10,7 +10,8 @@ priv enum ErrnoText {
     Linux { linux: str, other: str },
 }
 
-/// One canonical `errno` entry across Linux (`0`), macOS (`1`), and Windows MSVC UCRT (`2`).
+/// One canonical `errno` entry across Linux (`0`), macOS (`1`), Windows MSVC UCRT (`2`)
+/// and newlib (`4`).
 /// Every `std.os.E*` constant, `Errno.name`, `Errno.message`, and the cross-platform ABI probe
 /// derive directly from this table.
 priv struct ErrnoSpec {
@@ -18,61 +19,62 @@ priv struct ErrnoSpec {
     linux: i32,
     macos: i32,
     windows: i32,
+    newlib: i32,
     text: ErrnoText,
 }
 
 priv const ERRNO_SPECS: [ErrnoSpec; 51] = [
-    ErrnoSpec { name: "EPERM", linux: 1, macos: 1, windows: 1, text: ErrnoText.Shared { text: "Operation not permitted" } },
-    ErrnoSpec { name: "ENOENT", linux: 2, macos: 2, windows: 2, text: ErrnoText.Shared { text: "No such file or directory" } },
-    ErrnoSpec { name: "ESRCH", linux: 3, macos: 3, windows: 3, text: ErrnoText.Shared { text: "No such process" } },
-    ErrnoSpec { name: "EINTR", linux: 4, macos: 4, windows: 4, text: ErrnoText.Shared { text: "Interrupted system call" } },
-    ErrnoSpec { name: "EIO", linux: 5, macos: 5, windows: 5, text: ErrnoText.Shared { text: "Input/output error" } },
-    ErrnoSpec { name: "EBADF", linux: 9, macos: 9, windows: 9, text: ErrnoText.Shared { text: "Bad file descriptor" } },
-    ErrnoSpec { name: "ECHILD", linux: 10, macos: 10, windows: 10, text: ErrnoText.Shared { text: "No child processes" } },
-    ErrnoSpec { name: "EAGAIN", linux: 11, macos: 35, windows: 11, text: ErrnoText.Shared { text: "Resource temporarily unavailable" } },
-    ErrnoSpec { name: "ENOMEM", linux: 12, macos: 12, windows: 12, text: ErrnoText.Shared { text: "Cannot allocate memory" } },
-    ErrnoSpec { name: "EACCES", linux: 13, macos: 13, windows: 13, text: ErrnoText.Shared { text: "Permission denied" } },
-    ErrnoSpec { name: "EBUSY", linux: 16, macos: 16, windows: 16, text: ErrnoText.Linux { linux: "Device or resource busy", other: "Resource busy" } },
-    ErrnoSpec { name: "EEXIST", linux: 17, macos: 17, windows: 17, text: ErrnoText.Shared { text: "File exists" } },
-    ErrnoSpec { name: "EXDEV", linux: 18, macos: 18, windows: 18, text: ErrnoText.Linux { linux: "Invalid cross-device link", other: "Cross-device link" } },
-    ErrnoSpec { name: "ENOTDIR", linux: 20, macos: 20, windows: 20, text: ErrnoText.Shared { text: "Not a directory" } },
-    ErrnoSpec { name: "EISDIR", linux: 21, macos: 21, windows: 21, text: ErrnoText.Shared { text: "Is a directory" } },
-    ErrnoSpec { name: "EINVAL", linux: 22, macos: 22, windows: 22, text: ErrnoText.Shared { text: "Invalid argument" } },
-    ErrnoSpec { name: "ENFILE", linux: 23, macos: 23, windows: 23, text: ErrnoText.Shared { text: "Too many open files in system" } },
-    ErrnoSpec { name: "EMFILE", linux: 24, macos: 24, windows: 24, text: ErrnoText.Shared { text: "Too many open files" } },
-    ErrnoSpec { name: "ENOSPC", linux: 28, macos: 28, windows: 28, text: ErrnoText.Shared { text: "No space left on device" } },
-    ErrnoSpec { name: "ESPIPE", linux: 29, macos: 29, windows: 29, text: ErrnoText.Shared { text: "Illegal seek" } },
-    ErrnoSpec { name: "EPIPE", linux: 32, macos: 32, windows: 32, text: ErrnoText.Shared { text: "Broken pipe" } },
-    ErrnoSpec { name: "ENOTSUP", linux: 95, macos: 45, windows: 129, text: ErrnoText.Shared { text: "Operation not supported" } },
-    ErrnoSpec { name: "EADDRINUSE", linux: 98, macos: 48, windows: 100, text: ErrnoText.Shared { text: "Address already in use" } },
-    ErrnoSpec { name: "ECONNABORTED", linux: 103, macos: 53, windows: 106, text: ErrnoText.Shared { text: "Software caused connection abort" } },
-    ErrnoSpec { name: "ECONNRESET", linux: 104, macos: 54, windows: 108, text: ErrnoText.Shared { text: "Connection reset by peer" } },
-    ErrnoSpec { name: "ENOBUFS", linux: 105, macos: 55, windows: 119, text: ErrnoText.Shared { text: "No buffer space available" } },
-    ErrnoSpec { name: "EPROTO", linux: 71, macos: 100, windows: 134, text: ErrnoText.Shared { text: "Protocol error" } },
-    ErrnoSpec { name: "ETIMEDOUT", linux: 110, macos: 60, windows: 138, text: ErrnoText.Linux { linux: "Connection timed out", other: "Operation timed out" } },
-    ErrnoSpec { name: "ECONNREFUSED", linux: 111, macos: 61, windows: 107, text: ErrnoText.Shared { text: "Connection refused" } },
-    ErrnoSpec { name: "EINPROGRESS", linux: 115, macos: 36, windows: 112, text: ErrnoText.Shared { text: "Operation now in progress" } },
-    ErrnoSpec { name: "ELOOP", linux: 40, macos: 62, windows: 114, text: ErrnoText.Shared { text: "Too many levels of symbolic links" } },
-    ErrnoSpec { name: "ENAMETOOLONG", linux: 36, macos: 63, windows: 38, text: ErrnoText.Shared { text: "File name too long" } },
-    ErrnoSpec { name: "ENOTEMPTY", linux: 39, macos: 66, windows: 41, text: ErrnoText.Shared { text: "Directory not empty" } },
-    ErrnoSpec { name: "ENOSYS", linux: 38, macos: 78, windows: 40, text: ErrnoText.Shared { text: "Function not implemented" } },
-    ErrnoSpec { name: "ENOTSOCK", linux: 88, macos: 38, windows: 128, text: ErrnoText.Shared { text: "Socket operation on non-socket" } },
-    ErrnoSpec { name: "EMSGSIZE", linux: 90, macos: 40, windows: 115, text: ErrnoText.Shared { text: "Message too long" } },
-    ErrnoSpec { name: "EPROTOTYPE", linux: 91, macos: 41, windows: 136, text: ErrnoText.Shared { text: "Protocol wrong type for socket" } },
-    ErrnoSpec { name: "ENOPROTOOPT", linux: 92, macos: 42, windows: 123, text: ErrnoText.Shared { text: "Protocol not available" } },
-    ErrnoSpec { name: "EPROTONOSUPPORT", linux: 93, macos: 43, windows: 135, text: ErrnoText.Shared { text: "Protocol not supported" } },
-    ErrnoSpec { name: "EAFNOSUPPORT", linux: 97, macos: 47, windows: 102, text: ErrnoText.Linux { linux: "Address family not supported by protocol", other: "Address family not supported by protocol family" } },
-    ErrnoSpec { name: "EADDRNOTAVAIL", linux: 99, macos: 49, windows: 101, text: ErrnoText.Linux { linux: "Cannot assign requested address", other: "Can't assign requested address" } },
-    ErrnoSpec { name: "ENETUNREACH", linux: 101, macos: 51, windows: 118, text: ErrnoText.Shared { text: "Network is unreachable" } },
-    ErrnoSpec { name: "EISCONN", linux: 106, macos: 56, windows: 113, text: ErrnoText.Linux { linux: "Transport endpoint is already connected", other: "Socket is already connected" } },
-    ErrnoSpec { name: "ENOTCONN", linux: 107, macos: 57, windows: 126, text: ErrnoText.Linux { linux: "Transport endpoint is not connected", other: "Socket is not connected" } },
-    ErrnoSpec { name: "EHOSTUNREACH", linux: 113, macos: 65, windows: 110, text: ErrnoText.Shared { text: "No route to host" } },
-    ErrnoSpec { name: "EALREADY", linux: 114, macos: 37, windows: 103, text: ErrnoText.Shared { text: "Operation already in progress" } },
-    ErrnoSpec { name: "EFBIG", linux: 27, macos: 27, windows: 27, text: ErrnoText.Shared { text: "File too large" } },
-    ErrnoSpec { name: "EROFS", linux: 30, macos: 30, windows: 30, text: ErrnoText.Shared { text: "Read-only file system" } },
-    ErrnoSpec { name: "ERANGE", linux: 34, macos: 34, windows: 34, text: ErrnoText.Linux { linux: "Numerical result out of range", other: "Result too large" } },
-    ErrnoSpec { name: "ENOTTY", linux: 25, macos: 25, windows: 25, text: ErrnoText.Shared { text: "Inappropriate ioctl for device" } },
-    ErrnoSpec { name: "ECANCELED", linux: 125, macos: 89, windows: 105, text: ErrnoText.Shared { text: "Operation canceled" } },
+    ErrnoSpec { name: "EPERM", linux: 1, macos: 1, windows: 1, newlib: 1, text: ErrnoText.Shared { text: "Operation not permitted" } },
+    ErrnoSpec { name: "ENOENT", linux: 2, macos: 2, windows: 2, newlib: 2, text: ErrnoText.Shared { text: "No such file or directory" } },
+    ErrnoSpec { name: "ESRCH", linux: 3, macos: 3, windows: 3, newlib: 3, text: ErrnoText.Shared { text: "No such process" } },
+    ErrnoSpec { name: "EINTR", linux: 4, macos: 4, windows: 4, newlib: 4, text: ErrnoText.Shared { text: "Interrupted system call" } },
+    ErrnoSpec { name: "EIO", linux: 5, macos: 5, windows: 5, newlib: 5, text: ErrnoText.Shared { text: "Input/output error" } },
+    ErrnoSpec { name: "EBADF", linux: 9, macos: 9, windows: 9, newlib: 9, text: ErrnoText.Shared { text: "Bad file descriptor" } },
+    ErrnoSpec { name: "ECHILD", linux: 10, macos: 10, windows: 10, newlib: 10, text: ErrnoText.Shared { text: "No child processes" } },
+    ErrnoSpec { name: "EAGAIN", linux: 11, macos: 35, windows: 11, newlib: 11, text: ErrnoText.Shared { text: "Resource temporarily unavailable" } },
+    ErrnoSpec { name: "ENOMEM", linux: 12, macos: 12, windows: 12, newlib: 12, text: ErrnoText.Shared { text: "Cannot allocate memory" } },
+    ErrnoSpec { name: "EACCES", linux: 13, macos: 13, windows: 13, newlib: 13, text: ErrnoText.Shared { text: "Permission denied" } },
+    ErrnoSpec { name: "EBUSY", linux: 16, macos: 16, windows: 16, newlib: 16, text: ErrnoText.Linux { linux: "Device or resource busy", other: "Resource busy" } },
+    ErrnoSpec { name: "EEXIST", linux: 17, macos: 17, windows: 17, newlib: 17, text: ErrnoText.Shared { text: "File exists" } },
+    ErrnoSpec { name: "EXDEV", linux: 18, macos: 18, windows: 18, newlib: 18, text: ErrnoText.Linux { linux: "Invalid cross-device link", other: "Cross-device link" } },
+    ErrnoSpec { name: "ENOTDIR", linux: 20, macos: 20, windows: 20, newlib: 20, text: ErrnoText.Shared { text: "Not a directory" } },
+    ErrnoSpec { name: "EISDIR", linux: 21, macos: 21, windows: 21, newlib: 21, text: ErrnoText.Shared { text: "Is a directory" } },
+    ErrnoSpec { name: "EINVAL", linux: 22, macos: 22, windows: 22, newlib: 22, text: ErrnoText.Shared { text: "Invalid argument" } },
+    ErrnoSpec { name: "ENFILE", linux: 23, macos: 23, windows: 23, newlib: 23, text: ErrnoText.Shared { text: "Too many open files in system" } },
+    ErrnoSpec { name: "EMFILE", linux: 24, macos: 24, windows: 24, newlib: 24, text: ErrnoText.Shared { text: "Too many open files" } },
+    ErrnoSpec { name: "ENOSPC", linux: 28, macos: 28, windows: 28, newlib: 28, text: ErrnoText.Shared { text: "No space left on device" } },
+    ErrnoSpec { name: "ESPIPE", linux: 29, macos: 29, windows: 29, newlib: 29, text: ErrnoText.Shared { text: "Illegal seek" } },
+    ErrnoSpec { name: "EPIPE", linux: 32, macos: 32, windows: 32, newlib: 32, text: ErrnoText.Shared { text: "Broken pipe" } },
+    ErrnoSpec { name: "ENOTSUP", linux: 95, macos: 45, windows: 129, newlib: 134, text: ErrnoText.Shared { text: "Operation not supported" } },
+    ErrnoSpec { name: "EADDRINUSE", linux: 98, macos: 48, windows: 100, newlib: 112, text: ErrnoText.Shared { text: "Address already in use" } },
+    ErrnoSpec { name: "ECONNABORTED", linux: 103, macos: 53, windows: 106, newlib: 113, text: ErrnoText.Shared { text: "Software caused connection abort" } },
+    ErrnoSpec { name: "ECONNRESET", linux: 104, macos: 54, windows: 108, newlib: 104, text: ErrnoText.Shared { text: "Connection reset by peer" } },
+    ErrnoSpec { name: "ENOBUFS", linux: 105, macos: 55, windows: 119, newlib: 105, text: ErrnoText.Shared { text: "No buffer space available" } },
+    ErrnoSpec { name: "EPROTO", linux: 71, macos: 100, windows: 134, newlib: 71, text: ErrnoText.Shared { text: "Protocol error" } },
+    ErrnoSpec { name: "ETIMEDOUT", linux: 110, macos: 60, windows: 138, newlib: 116, text: ErrnoText.Linux { linux: "Connection timed out", other: "Operation timed out" } },
+    ErrnoSpec { name: "ECONNREFUSED", linux: 111, macos: 61, windows: 107, newlib: 111, text: ErrnoText.Shared { text: "Connection refused" } },
+    ErrnoSpec { name: "EINPROGRESS", linux: 115, macos: 36, windows: 112, newlib: 119, text: ErrnoText.Shared { text: "Operation now in progress" } },
+    ErrnoSpec { name: "ELOOP", linux: 40, macos: 62, windows: 114, newlib: 92, text: ErrnoText.Shared { text: "Too many levels of symbolic links" } },
+    ErrnoSpec { name: "ENAMETOOLONG", linux: 36, macos: 63, windows: 38, newlib: 91, text: ErrnoText.Shared { text: "File name too long" } },
+    ErrnoSpec { name: "ENOTEMPTY", linux: 39, macos: 66, windows: 41, newlib: 90, text: ErrnoText.Shared { text: "Directory not empty" } },
+    ErrnoSpec { name: "ENOSYS", linux: 38, macos: 78, windows: 40, newlib: 88, text: ErrnoText.Shared { text: "Function not implemented" } },
+    ErrnoSpec { name: "ENOTSOCK", linux: 88, macos: 38, windows: 128, newlib: 108, text: ErrnoText.Shared { text: "Socket operation on non-socket" } },
+    ErrnoSpec { name: "EMSGSIZE", linux: 90, macos: 40, windows: 115, newlib: 122, text: ErrnoText.Shared { text: "Message too long" } },
+    ErrnoSpec { name: "EPROTOTYPE", linux: 91, macos: 41, windows: 136, newlib: 107, text: ErrnoText.Shared { text: "Protocol wrong type for socket" } },
+    ErrnoSpec { name: "ENOPROTOOPT", linux: 92, macos: 42, windows: 123, newlib: 109, text: ErrnoText.Shared { text: "Protocol not available" } },
+    ErrnoSpec { name: "EPROTONOSUPPORT", linux: 93, macos: 43, windows: 135, newlib: 123, text: ErrnoText.Shared { text: "Protocol not supported" } },
+    ErrnoSpec { name: "EAFNOSUPPORT", linux: 97, macos: 47, windows: 102, newlib: 106, text: ErrnoText.Linux { linux: "Address family not supported by protocol", other: "Address family not supported by protocol family" } },
+    ErrnoSpec { name: "EADDRNOTAVAIL", linux: 99, macos: 49, windows: 101, newlib: 125, text: ErrnoText.Linux { linux: "Cannot assign requested address", other: "Can't assign requested address" } },
+    ErrnoSpec { name: "ENETUNREACH", linux: 101, macos: 51, windows: 118, newlib: 114, text: ErrnoText.Shared { text: "Network is unreachable" } },
+    ErrnoSpec { name: "EISCONN", linux: 106, macos: 56, windows: 113, newlib: 127, text: ErrnoText.Linux { linux: "Transport endpoint is already connected", other: "Socket is already connected" } },
+    ErrnoSpec { name: "ENOTCONN", linux: 107, macos: 57, windows: 126, newlib: 128, text: ErrnoText.Linux { linux: "Transport endpoint is not connected", other: "Socket is not connected" } },
+    ErrnoSpec { name: "EHOSTUNREACH", linux: 113, macos: 65, windows: 110, newlib: 118, text: ErrnoText.Shared { text: "No route to host" } },
+    ErrnoSpec { name: "EALREADY", linux: 114, macos: 37, windows: 103, newlib: 120, text: ErrnoText.Shared { text: "Operation already in progress" } },
+    ErrnoSpec { name: "EFBIG", linux: 27, macos: 27, windows: 27, newlib: 27, text: ErrnoText.Shared { text: "File too large" } },
+    ErrnoSpec { name: "EROFS", linux: 30, macos: 30, windows: 30, newlib: 30, text: ErrnoText.Shared { text: "Read-only file system" } },
+    ErrnoSpec { name: "ERANGE", linux: 34, macos: 34, windows: 34, newlib: 34, text: ErrnoText.Linux { linux: "Numerical result out of range", other: "Result too large" } },
+    ErrnoSpec { name: "ENOTTY", linux: 25, macos: 25, windows: 25, newlib: 25, text: ErrnoText.Shared { text: "Inappropriate ioctl for device" } },
+    ErrnoSpec { name: "ECANCELED", linux: 125, macos: 89, windows: 105, newlib: 140, text: ErrnoText.Shared { text: "Operation canceled" } },
 ];
 
 /// The target's `errno` code for `ERRNO_SPECS[idx]`.
@@ -81,6 +83,7 @@ priv fn os_errno(idx: u64) -> i32 {
         .Windows => ERRNO_SPECS[idx].windows,
         .Linux => ERRNO_SPECS[idx].linux,
         .MacOs | .Wasm => ERRNO_SPECS[idx].macos,
+        .Horizon => ERRNO_SPECS[idx].newlib,
     }
 }
 

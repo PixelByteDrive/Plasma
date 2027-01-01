@@ -5,6 +5,7 @@ test "the 3ds gcc argv uses devkitARM's specs and lists objects before the libra
     let argv = horizon_gcc_argv("/dkp", ["unit.o"], inputs, "out.elf")
     let line = std.text.join(argv, " ")
     assert line.contains("-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -specs=3dsx.specs")
+    assert line.contains("-Wl,--wrap=_exit")
     assert line.contains("unit.o shim.o -Lvendor -L/dkp/libctru/lib -lcitro2d")
     assert line.contains("-lctru -lm -o out.elf")
 }

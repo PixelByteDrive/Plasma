@@ -712,7 +712,7 @@ test "TLS_FLAGS writers store bit 32 directly and RtTls tail starts zeroed" {
     assert task_tls_read(TLS_FLAGS) == bit32
     task_tls_write(TLS_FLAGS, 0)
     assert task_tls_read(TLS_FLAGS) == 0
-    if std.os.target_os() == 3 { return }
+    if std.os.target_os() >= 3 { return }
     tls_set(TLS_FLAGS, saved)
 
     let main_tail_zero = for i in 32u64..64u64 {
@@ -790,7 +790,7 @@ test "slab_can_madvise requires a non-zero aligned power-of-two page size at mos
     assert !slab_can_madvise(0u64, 4096u64) && !slab_can_madvise(0u64, 16384u64)
     assert !slab_can_madvise(0u64, 0u64)
     let pg: u64 = rt_page_bytes()
-    if std.os.target_os() == 3u8 {
+    if std.os.target_os() >= 3u8 {
         assert pg == 0u64
     } else {
         assert pg >= 4096u64 && (pg & (pg - 1u64)) == 0u64
@@ -804,7 +804,7 @@ test "slab_can_madvise requires a non-zero aligned power-of-two page size at mos
 /// slabs inside the same 64 KiB page are never zeroed), and releasing the remaining slabs still
 /// unmaps the whole 1 MiB chunk.
 test "slab_release skips per-slab madvise on 64 KiB pages without touching sibling slabs and still reclaims the chunk" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     let at: u64 = slab_chunk_new()
     assert at != 0u64
     let s0: u64 = at + 4u64 * SLAB_BYTES
@@ -908,7 +908,7 @@ test "slab_keep_limit scales proportionally for non-workers, caps workers at SLA
 }
 
 test "SLAB_CLASS_BOX16 carves 1000 16-byte-aligned blocks per slab, drains 4096-deep TLS_BOX_HEAD_16, and flushes cleanly" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     buf_flush()
     let blocks: Vec<u64> = Vec.with_capacity(5000u64)
     for i in 0u64..5000u64 {
@@ -967,7 +967,7 @@ test "SLAB_CLASS_BOX16 carves 1000 16-byte-aligned blocks per slab, drains 4096-
 }
 
 test "box_drain_and_push_16 drains a chunk to slab and updates TLS_BOX_DEPTH_16" {
-    if std.os.target_os() == 3u8 || std.perf.steps() != 0u64 { return }
+    if std.os.target_os() >= 3u8 || std.perf.steps() != 0u64 { return }
     if rt_nocache_enabled() || rt_scrub_enabled() || std.rt.rt_guard_active() { return }
     let _ = rt_sanitize_flags()
     if (tls_get(TLS_FLAGS) & POOL_WORKER_BIT) != 0u64 || !box_fast_flags_ok(tls_get(TLS_FLAGS)) { return }
@@ -1036,7 +1036,7 @@ test "box_free_16_batch frees over 64 blocks plus null sentinels and preserves d
         }
     }
     assert bi == 100u64
-    let check_tls: bool = std.os.target_os() != 3u8 && !rt_nocache_enabled() && !rt_scrub_enabled()
+    let check_tls: bool = std.os.target_os() < 3u8 && !rt_nocache_enabled() && !rt_scrub_enabled()
         && !std.rt.rt_guard_active()
         && (tls_get(TLS_FLAGS) & POOL_WORKER_BIT) == 0u64
     let depth_before: u64 = if check_tls { tls_get(TLS_BOX_DEPTH_16) } else { 0u64 }
@@ -1056,7 +1056,7 @@ test "box_free_16_batch frees over 64 blocks plus null sentinels and preserves d
     }
     for i in 0u64..100u64 { box_free_16(back[i]) }
     buf_flush()
-    if std.os.target_os() != 3 {
+    if std.os.target_os() < 3 {
         assert tls_get(TLS_BOX_HEAD_16) == 0u64 && tls_get(TLS_BOX_DEPTH_16) == 0u64
     }
 }

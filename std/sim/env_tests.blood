@@ -891,7 +891,7 @@ test "Env.close_gen traps when called inside the FromTape provide scope" {
 @tag("concurrency-repro")
 @timeout(ms: 2000)
 test "SimTapeStore and Gen.FromTape do not race-trap on concurrent PoolTasks draws" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     let drawing = std.sync.WaitFlag.new()
     defer drawing.close()
     let done = std.sync.WaitFlag.new()
@@ -938,7 +938,7 @@ test "SimTapeStore and Gen.FromTape do not race-trap on concurrent PoolTasks dra
 @tag("concurrency-repro")
 @timeout(ms: 2000)
 test "SimTapeStore blocks a concurrent worker behind take_tape until put_tape" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     let entering = std.sync.WaitFlag.new()
     defer entering.close()
     let picked = std.sync.WaitFlag.new()

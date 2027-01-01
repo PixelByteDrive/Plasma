@@ -155,8 +155,8 @@ Until then devkitARM is a required dependency.
 3. `3dsx_crt0.s` and `3dsx.ld` are MPL-2.0. A port of them stays MPL-2.0.
 4. All apps but `bdev`, and `site/`, are removed.
    So are `examples/`, `bench/`, the translated READMEs and the server and desktop packages.
-5. A 3DS program asks for a text console through `std`. The automatic console in the
-   runtime is temporary.
+5. A 3DS program asks for a text console through `std`: `std.sys.Stdio.open_console()`.
+   Only a failing program gets one unasked, to show its message.
 6. The project is Plasma, a Blood fork. The language, the `blood` command and `.blood`
    files keep their names.
 7. Agents may push branches, open pull requests into `dev`, copy the seed into this

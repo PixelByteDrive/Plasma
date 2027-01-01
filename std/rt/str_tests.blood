@@ -16,7 +16,7 @@ test "borrowed str_clone_val reads exactly 0 through 64 bytes at a protected pag
             assert std.rt.WinRtSys.virtual_protect(win_opt_ptr(m + page), page, WIN_PAGE_NOACCESS, mut old_prot) != 0i32
             m
         }
-    } else if std.os.target_os() != 3u8 {
+    } else if std.os.target_os() < 3u8 {
         provide { RtSys } {
             let m: u64 = RtSys.mmap(0u64, page * 2u64, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0u64)
             assert m != MAP_FAILED
@@ -47,11 +47,11 @@ test "borrowed str_clone_val reads exactly 0 through 64 bytes at a protected pag
         rt_free(place)
         if std.os.target_os() == 2u8 {
             assert provide { std.rt.WinRtSys } { std.rt.WinRtSys.virtual_free(win_opt_ptr(map), 0u64, WIN_MEM_RELEASE) != 0i32 }
-        } else if std.os.target_os() != 3u8 {
+        } else if std.os.target_os() < 3u8 {
             assert provide { RtSys } { RtSys.munmap(map, page * 2u64) == 0 }
         }
     }
-    assert map != 0u64 || std.os.target_os() == 3u8
+    assert map != 0u64 || std.os.target_os() >= 3u8
 }
 
 test "borrowed str_free_val drop is inert and push copies short and heap length lenders" {
@@ -731,7 +731,7 @@ test "str_utf8_valid never loads past n: 0 to 31 bytes ending on a PROT_NONE pag
             assert std.rt.WinRtSys.virtual_protect(win_opt_ptr(m + page), page, WIN_PAGE_NOACCESS, mut old_prot) != 0i32
             m
         }
-    } else if std.os.target_os() != 3u8 {
+    } else if std.os.target_os() < 3u8 {
         provide { RtSys } {
             let m: u64 = RtSys.mmap(0u64, page * 2u64, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0u64)
             assert m != MAP_FAILED
@@ -753,11 +753,11 @@ test "str_utf8_valid never loads past n: 0 to 31 bytes ending on a PROT_NONE pag
         }
         if std.os.target_os() == 2u8 {
             assert provide { std.rt.WinRtSys } { std.rt.WinRtSys.virtual_free(win_opt_ptr(map), 0u64, WIN_MEM_RELEASE) != 0i32 }
-        } else if std.os.target_os() != 3u8 {
+        } else if std.os.target_os() < 3u8 {
             assert provide { RtSys } { RtSys.munmap(map, page * 2u64) == 0 }
         }
     }
-    assert map != 0u64 || std.os.target_os() == 3u8
+    assert map != 0u64 || std.os.target_os() >= 3u8
 }
 
 priv struct StrZeroBox { s: str }
@@ -1413,7 +1413,7 @@ test "uncached str push rebases slices of its own live prefix and copies spare-t
     let place = rt_alloc(24)
     defer rt_free(place)
     str_grow_check_aliases(place, .Any)
-    if std.os.target_os() != 3 {
+    if std.os.target_os() < 3 {
         // Force allocate-copy-free relocation and old-block scrubbing to prove rebasing never
         // reads through the pre-resize pointer.
         let saved = rt_sanitize_flags()

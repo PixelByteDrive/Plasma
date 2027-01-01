@@ -1846,7 +1846,7 @@ priv fn raw_sh(script: str) -> std.sys.RawCommand {
 }
 
 test "SigpipeGuard nests, restores on final drop, preserves inherited SIG_IGN, and reset_sigpipe restores child default" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 {
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 {
         provide { std.sys.SystemProcess } {
             let g: std.sys.SigpipeGuard = std.sys.ignore_sigpipe_scoped()?
             defer std.sys.SigpipeGuard.restore(move g)
@@ -2008,7 +2008,7 @@ test "SigpipeGuard nests, restores on final drop, preserves inherited SIG_IGN, a
 }
 
 test "SigpipeGuard is a no-op under Process.Test and yields to permanent ignore_sigpipe" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     let orig_linux: std.os.LinuxSigaction = std.os.LinuxSigaction { handler: 0u64, mask: [0u64; 16], flags: 0i32, pad: 0i32, restorer: 0u64 }
     let orig_darwin: std.os.DarwinSigaction = std.os.DarwinSigaction { handler: 0u64, mask: 0u32, flags: 0i32 }
     if std.os.linux() {
@@ -2076,7 +2076,7 @@ priv extern service SigpipeForkChild {
 }
 
 priv fn wait_sigpipe_child(pid: i32) -> i32 needs { SigpipeForkChild } fails { std.os.Errno } {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { fail std.os.Errno { code: std.os.ENOSYS } }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { fail std.os.Errno { code: std.os.ENOSYS } }
     let st: std.sys.SpawnStatus = std.sys.SpawnStatus { value: 0 }
     loop {
         let got: std.os.Attempt<i32> = try { std.os.Attempt.Done { value: SigpipeForkChild.waitpid(pid, mut st, 0)? } } catch { std.os.Errno { code } => std.os.interrupted<i32>(code) }
@@ -2085,7 +2085,7 @@ priv fn wait_sigpipe_child(pid: i32) -> i32 needs { SigpipeForkChild } fails { s
 }
 
 test "SigpipeGuard restore and reraise preserve SIG_DFL and SIG_IGN" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     provide { SigpipeForkChild } {
         for initial in [std.os.SIG_DFL, std.sys.SIG_IGN] {
             let pid: i32 = SigpipeForkChild.fork()
@@ -2134,7 +2134,7 @@ test "SigpipeGuard restore and reraise preserve SIG_DFL and SIG_IGN" {
 }
 
 test "SigpipeGuard.reraise is a no-op for an inactive guard acquired under Process.Test" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     provide { SigpipeForkChild } {
         let pid: i32 = SigpipeForkChild.fork()
         assert pid >= 0i32
@@ -2165,7 +2165,7 @@ test "SigpipeGuard.reraise is a no-op for an inactive guard acquired under Proce
 }
 
 test "SigpipeGuard.reraise returns while another guard still holds SIGPIPE ignored" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     provide { SigpipeForkChild } {
         let pid: i32 = SigpipeForkChild.fork()
         assert pid >= 0i32
@@ -2206,7 +2206,7 @@ test "SigpipeGuard.reraise returns while another guard still holds SIGPIPE ignor
 }
 
 test "SigpipeGuard.reraise returns after permanent Process.ignore_sigpipe" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     provide { SigpipeForkChild } {
         let pid: i32 = SigpipeForkChild.fork()
         assert pid >= 0i32

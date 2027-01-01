@@ -46,7 +46,7 @@ jobs:
         env:
           BLOOD_STD_STORE: ${{ runner.temp }}/std-store
         run: |
-          for p in 3ds-smoke 3ds-abi; do
+          for p in 3ds-smoke 3ds-abi 3ds-files; do
             (cd "$p" && "$RUNNER_TEMP/blood-3ds" build --target 3ds -o "$RUNNER_TEMP/$p.3dsx")
             test "$(head -c 4 "$RUNNER_TEMP/$p.3dsx")" = 3DSX
           done

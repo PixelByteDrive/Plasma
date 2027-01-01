@@ -8,7 +8,7 @@ fn stdout_test_child(script: str) -> std.sys.ReadPipeChild needs { std.sys.Proce
 }
 
 test "ReadPipeChild timeout preserves the buffer and a later read receives the pending output" {
-    if std.os.target_os() == 3 { return }
+    if std.os.target_os() >= 3 { return }
     provide { std.sys.SystemProcess, std.sys.SystemEnv } {
         let script = if std.os.target_os() == 2 { "ping -n 2 127.0.0.1 >nul & echo x" } else { "sleep 1; printf x" }
         let child = stdout_test_child(script)?
@@ -33,7 +33,7 @@ test "ReadPipeChild timeout preserves the buffer and a later read receives the p
 }
 
 test "ReadPipeChild reads stdout through hangup and zero-time polls preserve EOF" {
-    if std.os.target_os() == 3 { return }
+    if std.os.target_os() >= 3 { return }
     provide { std.sys.SystemProcess, std.sys.SystemEnv } {
         let child = stdout_test_child("echo hello")?
         defer std.sys.ReadPipeChild.abort(move child)

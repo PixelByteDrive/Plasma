@@ -871,7 +871,7 @@ priv fn json_guard_depth(mut b: std.meta.Builder, mut steps: std.Vec<std.meta.St
 priv fn json_decode_body(mut b: std.meta.Builder, s: std.meta.Schema, cx: JsonCx, is_rec: bool, tag: str, deny_unknown: bool, fields_case: JsonCase) -> std.meta.Expr fails { std.meta.Refused } {
     let (bytes, at, skip_ws) = (std.meta.param(mut b, 0), std.meta.param(mut b, 1), cx.skip)
     let start_v = quote {
-        if !(std.os.target() is std.os.Os.Wasm) {
+        if !(std.os.target() is std.os.Os.Wasm) && !(std.os.target() is std.os.Os.Horizon) {
             if $at < std.slice.len($bytes) && $bytes[$at] > ' ' {
                 $at
             } else {

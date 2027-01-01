@@ -29,26 +29,26 @@ pub struct std.os.FileTimes {
 /// state (`setenv`, `chdir`, `umask`, `readdir`, `strerror`). `...mode` marks the C variadic
 /// trailing `mode_t` argument so Darwin arm64 passes it on the stack.
 pub shareable extern service std.os.FdAtSys {
-    @target(os: "linux", os: "macos", os: "wasm") fn open(path: str, flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open";
-    @target(os: "linux", os: "macos", os: "wasm") fn openat(dirfd: i32, name: std.ffi.CStr, flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "openat";
-    @target(os: "linux", os: "macos", os: "wasm") priv fn close(fd: i32) -> i32 fails { std.os.Errno } = "close";
-    @target(os: "linux", os: "macos", os: "wasm") fn read(fd: i32, mut buf: [u8]) -> i64 fails { std.os.Errno } = "read";
-    @target(os: "linux", os: "macos", os: "wasm") fn pread(fd: i32, mut buf: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pread";
-    @target(os: "linux", os: "macos", os: "wasm") fn write(fd: i32, buf: [u8]) -> i64 fails { std.os.Errno } = "write";
-    @target(os: "linux", os: "macos", os: "wasm") fn pwrite(fd: i32, buf: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite";
-    @target(os: "linux", os: "macos", os: "wasm") fn lseek(fd: i32, offset: i64, whence: i32) -> i64 fails { std.os.Errno } = "lseek";
-    @target(os: "linux", os: "macos", os: "wasm") fn stat(path: str, mut st: std.sys.CStat) -> i32 fails { std.os.Errno } = "stat";
-    @target(os: "linux", os: "macos", os: "wasm") fn fstat(fd: i32, mut st: std.sys.CStat) -> i32 fails { std.os.Errno } = "fstat";
-    @target(os: "linux", os: "macos", os: "wasm") fn fstatat(dirfd: i32, name: std.ffi.CStr, mut st: std.sys.CStat, flags: i32) -> i32 fails { std.os.Errno } = "fstatat";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") fn open(path: str, flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") fn openat(dirfd: i32, name: std.ffi.CStr, flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "openat";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") priv fn close(fd: i32) -> i32 fails { std.os.Errno } = "close";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") fn read(fd: i32, mut buf: [u8]) -> i64 fails { std.os.Errno } = "read";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") fn pread(fd: i32, mut buf: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pread";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") fn write(fd: i32, buf: [u8]) -> i64 fails { std.os.Errno } = "write";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") fn pwrite(fd: i32, buf: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") fn lseek(fd: i32, offset: i64, whence: i32) -> i64 fails { std.os.Errno } = "lseek";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") fn stat(path: str, mut st: std.sys.CStat) -> i32 fails { std.os.Errno } = "stat";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") fn fstat(fd: i32, mut st: std.sys.CStat) -> i32 fails { std.os.Errno } = "fstat";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") fn fstatat(dirfd: i32, name: std.ffi.CStr, mut st: std.sys.CStat, flags: i32) -> i32 fails { std.os.Errno } = "fstatat";
     @target(os: "macos") fn getdirentries(fd: i32, mut buf: [u8], mut base: std.sys.DirSeek) -> i64 fails { std.os.Errno } = "__getdirentries64";
-    @target(os: "linux", os: "macos", os: "wasm") priv fn getrlimit(resource: i32, mut rlim: RlimitBuf) -> i32 fails { std.os.Errno } = "getrlimit";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") priv fn getrlimit(resource: i32, mut rlim: RlimitBuf) -> i32 fails { std.os.Errno } = "getrlimit";
     @target(os: "linux", os: "macos") priv fn setrlimit(resource: i32, rlim: RlimitBuf) -> i32 fails { std.os.Errno } = "setrlimit";
-    @target(os: "linux", os: "macos", os: "wasm") priv fn openat_cpath(dirfd: i32, path: RawCPath, flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "openat";
-    @target(os: "linux", os: "macos", os: "wasm") priv fn mkdirat_cpath(dirfd: i32, path: RawCPath, mode: u32) -> i32 fails { std.os.Errno } = "mkdirat";
-    @target(os: "linux", os: "macos", os: "wasm") priv fn fstatat_cpath(dirfd: i32, path: RawCPath, mut st: std.sys.CStat, flags: i32) -> i32 fails { std.os.Errno } = "fstatat";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") priv fn openat_cpath(dirfd: i32, path: RawCPath, flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "openat";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") priv fn mkdirat_cpath(dirfd: i32, path: RawCPath, mode: u32) -> i32 fails { std.os.Errno } = "mkdirat";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") priv fn fstatat_cpath(dirfd: i32, path: RawCPath, mut st: std.sys.CStat, flags: i32) -> i32 fails { std.os.Errno } = "fstatat";
     @target(os: "linux", os: "macos") priv fn faccessat_cpath(dirfd: i32, path: RawCPath, mode: i32, flags: i32) -> i32 fails { std.os.Errno } = "faccessat";
-    @target(os: "linux", os: "macos", os: "wasm") priv fn unlinkat_cpath(dirfd: i32, path: RawCPath, flags: i32) -> i32 fails { std.os.Errno } = "unlinkat";
-    @target(os: "linux", os: "macos", os: "wasm") priv fn linkat_cpath(olddir: i32, oldpath: RawCPath, newdir: i32, newpath: RawCPath, flags: i32) -> i32 fails { std.os.Errno } = "linkat";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") priv fn unlinkat_cpath(dirfd: i32, path: RawCPath, flags: i32) -> i32 fails { std.os.Errno } = "unlinkat";
+    @target(os: "linux", os: "macos", os: "wasm", os: "3ds") priv fn linkat_cpath(olddir: i32, oldpath: RawCPath, newdir: i32, newpath: RawCPath, flags: i32) -> i32 fails { std.os.Errno } = "linkat";
     @target(os: "linux", os: "macos") priv fn renameat_cpath(olddir: i32, oldpath: RawCPath, newdir: i32, newpath: RawCPath) -> i32 fails { std.os.Errno } = "renameat";
     @target(os: "linux", os: "macos") priv fn readlinkat_cpath(dirfd: i32, path: RawCPath, mut buf: [u8]) -> i64 fails { std.os.Errno } = "readlinkat";
     @target(os: "linux", os: "macos") priv fn symlinkat_cpath(target: RawCPath, newdir: i32, linkpath: RawCPath) -> i32 fails { std.os.Errno } = "symlinkat";
@@ -335,7 +335,7 @@ priv fn check_mmap_fd_access(
         check_mmap_win_flags(win_fd_get_flags(raw)?, access)?
         return
     }
-    if std.os.target() is .Wasm { return }
+    if std.os.target() is .Wasm | .Horizon { return }
     let flags = fcntl_retry(raw, std.os.F_GETFL, 0)?
     check_mmap_posix_flags(std.os.target(), flags, access)?
 }

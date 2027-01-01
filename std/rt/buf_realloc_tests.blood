@@ -198,7 +198,7 @@ test "realloc eligibility starts past slab class 1 and refuses over-aligned item
     let saved = tls_get(TLS_FLAGS)
     buf_flush()
     tls_set(TLS_FLAGS, CACHE_SAN_INIT)
-    if std.os.target_os() != 2u8 && std.os.target_os() != 3u8 {
+    if std.os.target_os() != 2u8 && std.os.target_os() < 3u8 {
         // Slab classes 0 and 1 include the 8-byte guard: total <= 64 is never host-reallocated.
         assert !rr_can_realloc(56u64, 120u64, 1u64, 1u64) && !rr_can_realloc(120u64, 56u64, 1u64, 1u64)
         assert !rr_can_realloc(7u64, 16u64, 8u64, 8u64) && !rr_can_realloc(16u64, 7u64, 8u64, 8u64)
@@ -330,7 +330,7 @@ test "Vec, Bytes and 32-byte aligned items grow and shrink across 16..8192 bound
 }
 
 test "sub-4KiB resize swaps into a warm TLS head across classes 2..14 and handles same-class, full old list, uncached shrink, and clamping" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return () }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return () }
     let saved = tls_get(TLS_FLAGS)
     buf_flush()
     tls_set(TLS_FLAGS, CACHE_SAN_INIT)
@@ -471,7 +471,7 @@ test "extended cache-class LUTs match class_of_ext and alloc_size_ext across all
 }
 
 test "str_free_val caches extended classes 2..=14 inline in plain mode and delegates full lists and uncached sizes" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return () }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return () }
     let saved = tls_get(TLS_FLAGS)
     buf_flush()
     tls_set(TLS_FLAGS, CACHE_SAN_INIT)
@@ -672,7 +672,7 @@ test "str_free_val caches extended classes 2..=14 inline in plain mode and deleg
 }
 
 test "str_free_val traps double_free on duplicate heads and slab-owned mismatches" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return () }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return () }
     let saved = tls_get(TLS_FLAGS)
     buf_flush()
     tls_set(TLS_FLAGS, CACHE_SAN_INIT)

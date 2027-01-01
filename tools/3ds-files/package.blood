@@ -1,0 +1,5 @@
+/// `files3ds`: `std` files and clocks on a 3DS.
+Package {
+    name: "files3ds"
+    entry: "files3ds.main"
+}
