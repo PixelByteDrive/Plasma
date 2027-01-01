@@ -1,0 +1,58 @@
+# Builds the seed compiler archives that .github/release/seed.json pins. It publishes nothing:
+# docs/releasing.md says what to do with the artifacts.
+name: seed
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/seed.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, os: ubuntu-24.04, profdata: llvm-profdata-18 }
+          - { platform: macos-arm64, os: macos-15, profdata: xcrun llvm-profdata }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      BLOOD_STD_STORE: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: bash .github/release/seed.sh ${{ matrix.platform }}
+      - run: blood load --stage-only .
+      - name: Build, train on a check of the compiler, and build again with the profile
+        env:
+          BLOOD_LTO: thin
+        run: |
+          BLOOD_PGO_GENERATE="$RUNNER_TEMP/raw" blood build blood.drive.main -o "$RUNNER_TEMP/trainer"
+          BLOOD_CALLS=off BLOOD_CACHE_DIR="$RUNNER_TEMP/train" LLVM_PROFILE_FILE="$RUNNER_TEMP/raw/%p-%m.profraw" "$RUNNER_TEMP/trainer" check compiler/
+          ${{ matrix.profdata }} merge -o "$RUNNER_TEMP/blood.profdata" "$RUNNER_TEMP"/raw/*.profraw
+          mkdir -p "$RUNNER_TEMP/stage" "$RUNNER_TEMP/dist"
+          BLOOD_PGO_USE="$RUNNER_TEMP/blood.profdata" blood build blood.drive.main -o "$RUNNER_TEMP/stage/blood"
+      - name: Build blood-dev and the sealed std with the new compiler
+        run: |
+          cd "$RUNNER_TEMP/stage"
+          strip -x blood
+          [ "$RUNNER_OS" != macOS ] || codesign --force --sign - blood
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/stage/blood" build bdev.main -o "$RUNNER_TEMP/stage/blood-dev"
+          "$RUNNER_TEMP/stage/blood" build --std-store "$RUNNER_TEMP/stage/std-store"
+      - name: Pack, then check the compiler with what was packed
+        run: |
+          cp LICENSE UNICODE-LICENSE.txt THIRD-PARTY-NOTICES.md "$RUNNER_TEMP/stage/"
+          tar -czf "$RUNNER_TEMP/dist/blood-seed-${{ matrix.platform }}.tar.gz" -C "$RUNNER_TEMP/stage" .
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$RUNNER_TEMP/dist/blood-seed-${{ matrix.platform }}.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP/unpacked/blood-dev" --version
+          env -u BLOOD_STD_STORE BLOOD_CACHE_DIR="$RUNNER_TEMP/fresh" "$RUNNER_TEMP/unpacked/blood" check compiler/
+          shasum -a 256 "$RUNNER_TEMP"/dist/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: blood-seed-${{ matrix.platform }}
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
