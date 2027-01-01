@@ -9398,3 +9398,10 @@ test "the 3DS never compiles in process: libLLVM cannot set its float ABI" {
         assert !release_build_in_process_with(t, blood.drive_core.LtoMode.Off, blood.drive_core.PgoMode.Off)
     }
 }
+
+/// Whether `bin` exists and answers `--version` with exit 0, so a test can sit out a toolchain
+/// that is not installed instead of failing on it.
+priv fn cc_test_tool_ok(bin: str) -> bool needs { std.os.Libc } {
+    if bin == "" { return false }
+    provide { std.sys.SystemProcess } { try { let out = std.sys.Process.run_status(std.sys.argv_command([bin.clone(), "--version"]))?; blood.drive_core.exit_code(out.status) == 0 } catch { std.sys.IoError { .. } => false } }
+}
