@@ -16,13 +16,15 @@ priv fn zero_sized_agg(l: TypeLayout) -> CAgg {
     CAgg { pass: CPass.ZeroSized, ty: "void", ret: "void", arg: "", size: l.size, align: l.align, regs: 0 }
 }
 
-/// The one place a C record is classified for `t`; every call, declaration and trampoline reads it.
+/// How `t` returns a C record; [[c_aggregate_param]] says how it passes one. The two differ on
+/// 32-bit ARM and agree everywhere else.
 pub fn c_aggregate(m: BirModule, mut memo: EmitMemo, t: LlvmTarget, def: u32) -> CAgg fails { BodyGap } {
     check_c_def_target_int(m, t, def)?
-    c_aggregate_abi_with(m, mut memo, c_abi(t), def, AapcsHfa.Allow, aapcs_align_for(t))?
+    let a = c_aggregate_abi_with(m, mut memo, c_abi(t), def, AapcsHfa.Allow, aapcs_align_for(t))?
+    if c_abi(t) is CAbi.Aapcs32Hf { aapcs32_result(move a) } else { a }
 }
 
-/// Parameter classification for `t` with explicit AAPCS64 HFA policy (used by ARM64 Windows variadic calls).
+/// Parameter classification for `t` with an explicit HFA policy ([[c_variadic_hfa]]).
 pub fn c_aggregate_param(m: BirModule, mut memo: EmitMemo, t: LlvmTarget, def: u32, hfa: AapcsHfa) -> CAgg fails { BodyGap } {
     check_c_def_target_int(m, t, def)?
     c_aggregate_abi_with(m, mut memo, c_abi(t), def, hfa, aapcs_align_for(t))?
@@ -59,8 +61,45 @@ pub fn c_aggregate_abi_with(m: BirModule, mut memo: EmitMemo, abi: CAbi, def: u3
         CAbi.SysV64 => sysv_agg(m, mut memo.abi, def, tname, l)
         CAbi.Win64 => win64_agg(l)
         CAbi.Wasm32 => wasm32_agg(m, mut memo.abi, def, tname, l, is_struct)
-        CAbi.Aapcs32Hf => fail BodyGap { reason: "C records by value are not yet supported on 32-bit ARM" }
+        CAbi.Aapcs32Hf => aapcs32_agg(m, mut memo.abi, def, tname, l, hfa)?
     }
+}
+
+/// AAPCS32 hard-float parameters, as clang passes them for `armv6k-none-eabihf`: one to four
+/// `float`s or `double`s in VFP registers; any other record of at most 64 bytes as whole words,
+/// 8-byte words when a member is 8-aligned (the record's own `@align` does not count); a larger
+/// one as a `byval` copy.
+priv fn aapcs32_agg(m: BirModule, mut memo: AbiMemo, def: u32, tname: str, l: TypeLayout, hfa: AapcsHfa) -> CAgg fails { BodyGap } {
+    if l.size == 0 { return zero_sized_agg(l) }
+    // At most four 16-byte vectors, so a larger record is never homogeneous.
+    let s = if hfa is AapcsHfa.Allow && l.size <= 64 { leaves_of(m, mut memo, def) } else { Leaves { hfa: false } }
+    if s.hfa && s.count >= 1 && s.count <= 4 && s.count * s.size == l.size {
+        if s.width != 0 || s.lane is BirScalar.F16 { fail BodyGap { reason: "C records of half floats or vectors by value are not supported on 32-bit ARM" } }
+        let ty: str = "[${s.count} x ${llvm_leaf_ty(s)}]"
+        return CAgg { pass: CPass.Hfa, ty: ty.clone(), ret: ty.clone(), arg: ty, size: l.size, align: l.align, regs: l.size }
+    }
+    let unadjusted = aapcs_unadjusted_align(m, mut memo, def)
+    let natural: u64 = if unadjusted < l.align { unadjusted } else { l.align }
+    let unit: u64 = if natural >= 8 { 8 } else { 4 }
+    if l.size > 64 {
+        if l.align > 8 { fail BodyGap { reason: "a C record over 64 bytes aligned past 8 cannot pass by value on 32-bit ARM" } }
+        return CAgg { pass: CPass.ByVal, ty: "ptr", ret: "ptr", arg: "ptr byval($tname) align $unit", size: l.size, align: l.align, regs: 0, arg_align: unit }
+    }
+    let words: u64 = (l.size + unit - 1) / unit
+    let ty: str = "[$words x i${8 * unit}]"
+    CAgg { pass: CPass.Words, ty: ty.clone(), ret: ty.clone(), arg: ty, size: l.size, align: l.align, regs: words * unit }
+}
+
+/// AAPCS32 results: a homogeneous float record in VFP registers, any other of at most 4 bytes as
+/// one integer, and everything larger through `sret`, even a record that passes in registers.
+priv fn aapcs32_result(move a: CAgg) -> CAgg {
+    if a.pass is CPass.Hfa | CPass.ZeroSized { return a }
+    if a.size <= 4 {
+        let regs: u64 = if a.size == 3 { 4 } else { a.size }
+        let ty: str = "i${8 * regs}"
+        return CAgg { pass: CPass.Scalar, ty: ty.clone(), ret: ty.clone(), arg: ty, size: a.size, align: a.align, regs }
+    }
+    CAgg { pass: CPass.Memory, ty: "ptr", ret: "ptr", arg: "ptr noalias nonnull align ${a.align}", size: a.size, align: a.align, regs: 0 }
 }
 
 /// A record passed as a caller copy the callee reads in place through `byval`, whose copy sits at
@@ -234,6 +273,10 @@ pub fn c_slots_abi(m: BirModule, mut memo: EmitMemo, t: LlvmTarget, ret: Option<
 pub fn c_slots_abi_with(m: BirModule, mut memo: EmitMemo, t: LlvmTarget, ret: Option<u32>, lead: u64, slots: Vec<CSlot>, hfa: AapcsHfa) -> CSigAbi fails { BodyGap } {
     let sysv = c_abi(t) is CAbi.SysV64
     let ret_agg: Option<CAgg> = match ret { .Some(def) => Option.Some(c_aggregate(m, mut memo, t, def)?), .None => Option<CAgg>.None }
+    // A variadic function returns a float record by the integer rules, which are not carried yet.
+    if c_abi(t) is CAbi.Aapcs32Hf && hfa is AapcsHfa.Gpr && ret_agg is .Some(r) && r.pass is CPass.Hfa {
+        fail BodyGap { reason: "a variadic C function cannot return a float record by value on 32-bit ARM" }
+    }
     let gpr: u64 = 6
     let sse: u64 = 8
     if ret_agg is .Some(r) && c_in_memory(r) { gpr = 5 }
@@ -272,6 +315,12 @@ pub fn c_param_slot(cp: CParam, kind: FfiKind) -> CSlot {
 
 priv fn c_ret_def(ret: CRet) -> Option<u32> { match ret { CRet.StructVal { def } => Option.Some(def), _ => Option<u32>.None } }
 
+/// How `t` passes a variadic function's float records: ARM64 Windows and 32-bit ARM put every one,
+/// named parameters included, in integer registers or memory.
+pub fn c_variadic_hfa(t: LlvmTarget) -> AapcsHfa {
+    if t is LlvmTarget.Aarch64Windows | LlvmTarget.Armv6kHorizon { AapcsHfa.Gpr } else { AapcsHfa.Allow }
+}
+
 /// [[c_slots_abi]] for a C call's signature: an Objective-C send's selector follows `self`, and an
 /// indirect call's first parameter is the function pointer, no argument.
 pub fn c_sig_abi(m: BirModule, mut memo: EmitMemo, t: LlvmTarget, sig: CSignature) -> CSigAbi fails { BodyGap } {
@@ -280,8 +329,7 @@ pub fn c_sig_abi(m: BirModule, mut memo: EmitMemo, t: LlvmTarget, sig: CSignatur
         slots.push(if i == 0 && sig.kind is FfiKind.Indirect { CSlot.Free } else { c_param_slot(sig.params[i], sig.kind) })
     }
     let lead: u64 = if objc_sel_of(sig) is Option.Some { 1 } else { 0 }
-    // ARM64 Windows MSVC ABI passes all HFA parameters of a variadic function in GPR words / indirect memory.
-    let hfa = if t is LlvmTarget.Aarch64Windows && sig.variadic_from is Option.Some { AapcsHfa.Gpr } else { AapcsHfa.Allow }
+    let hfa = if sig.variadic_from is Option.Some { c_variadic_hfa(t) } else { AapcsHfa.Allow }
     c_slots_abi_with(m, mut memo, t, c_ret_def(sig.ret), lead, slots, hfa)?
 }
 

@@ -89,7 +89,8 @@ compiler's own fixed point still holds.
 ## Phase 3: hello world
 
 1. Add the AAPCS32 hard-float ABI, tested differentially against clang. This is the
-   likeliest source of silent bugs.
+   likeliest source of silent bugs. Done: `tools/3ds-abi` passes records both ways between
+   C and Blood, and passes in Azahar. Half-float and vector records are refused.
 2. Link through devkitARM `gcc -specs=3dsx.specs` with newlib and prebuilt `libctru.a`.
 3. Use newlib `malloc` and keep the freestanding libc stubs out, to avoid clashes.
 4. Single-threaded only. Emit only relocations that the 3dsx format handles.
