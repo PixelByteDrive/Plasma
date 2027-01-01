@@ -295,7 +295,8 @@ priv fn verify_op_types(m: compiler.BirModule, f: compiler.BirFunction, inst: co
                 compiler.BirTypeNode.Enum { def } => match compiler.memo_enum_row(abi, def) {
                     Option.Some { value: ei } => {
                         let e = m.enums[ei.to_u64()]
-                        if e.variants.len() != 4 { false } else {
+                        // compat: expires: 2027-01-28 (#7) drop 4 once `std.os.Os` has `Horizon` under the next seed
+                        if e.variants.len() != 5 && e.variants.len() != 4 { false } else {
                             for v in e.variants { if v.fields.len() != 0 { break false } } else { true }
                         }
                     }
