@@ -18,7 +18,8 @@ Plasma is not affiliated with or endorsed by Nintendo, and uses no Nintendo SDK.
 | Running it | Programs run in the Azahar emulator; untested on a 3DS |
 | Calling C (libctru) | Numbers, pointers and C structs by value (tested in the emulator) |
 | Buttons, touch and drawing | [`ctru`](pkg/ctru/README.md) package (tested in the emulator) |
-| `std` files, threads, network | Not supported yet |
+| `std` files, clocks and text console | Work (tested in the emulator) |
+| `std` threads and network | Not supported yet |
 | libctru and SDK tools written in Blood | Planned |
 
 The [plan](docs/3ds-plan.md) lists the phases in order.
@@ -28,7 +29,7 @@ The [plan](docs/3ds-plan.md) lists the phases in order.
 You need macOS on Apple Silicon or Linux, Clang 16+, `jq` and `curl`.
 
 ```sh
-bash .github/release/seed.sh macos-arm64   # or linux-x86_64, linux-arm64
+bash .github/release/seed.sh macos-arm64   # or linux-x86_64
 export PATH="..."                          # the line the script prints
 blood load --stage-only .
 blood build blood.drive.main -o blood-plasma
@@ -43,6 +44,15 @@ Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) and its `3ds-dev
 ```sh
 ./blood-plasma new hello && cd hello
 ../blood-plasma build --target 3ds -o hello.3dsx
+```
+
+A 3DS program shows its text only after it opens a console, and closes as soon as `main` returns.
+Put the program's output between these two calls, which do nothing on other systems:
+
+```blood
+std.sys.Stdio.open_console()
+std.sys.Stdio.write_out("Hello, 3DS\n")?
+std.sys.Stdio.wait_for_start()
 ```
 
 Open `hello.3dsx` in [Azahar](https://azahar-emu.org), or send it to a console running the

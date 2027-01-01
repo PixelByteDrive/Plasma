@@ -68,6 +68,7 @@ test "ENXIO, EMLINK, and EOPNOTSUPP match target codes, names, and messages" {
         .Linux => 95,
         .Windows => 130,
         .MacOs | .Wasm => 102,
+        .Horizon => 95,
     }
     assert std.os.EOPNOTSUPP == want_opnotsupp
 

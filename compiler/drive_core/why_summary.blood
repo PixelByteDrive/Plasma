@@ -1336,7 +1336,7 @@ priv fn clang_install_how(
 ) -> str {
     match os {
         .MacOs => "Xcode Command Line Tools (`xcode-select --install`) or Homebrew LLVM (`brew install llvm`)"
-        .Linux | .Wasm => {
+        .Linux | .Wasm | .Horizon => {
             let msg = "`sudo apt install clang lld` (Debian/Ubuntu; if your distro ships Clang "
             msg.push("older than $min_major, install a newer release from https://apt.llvm.org), ")
             msg.push("`sudo dnf install clang lld` (Fedora), or `sudo pacman -S clang lld` (Arch)")
@@ -1377,7 +1377,7 @@ pub fn spawn_failure_hint(
         .MacOs => {
             "$lead: install $how, put `clang` on PATH, or set `BLOOD_CC=$env_ex`. $VM_TEST_HINT"
         }
-        .Linux | .Wasm => {
+        .Linux | .Wasm | .Horizon => {
             let tail = "install via $how, put `clang` on PATH, or set `BLOOD_CC=$env_ex`."
             "$lead: $tail $VM_TEST_HINT"
         }

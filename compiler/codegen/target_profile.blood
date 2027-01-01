@@ -435,7 +435,8 @@ pub fn TargetProfile.os_tag(p: TargetProfile) -> u8 {
         | .Tvos | .TvosSimulator | .VisionOs | .VisionOsSimulator
         | .WatchOs | .WatchOsSimulator => 1,
         .Windows => 2,
-        .Wasi | .Unknown | .Horizon => 3,
+        .Wasi | .Unknown => 3,
+        .Horizon => 4,
     }
 }
 
@@ -1124,7 +1125,7 @@ pub fn compiler.target_ptr_width(t: LlvmTarget) -> PtrWidth {
     target_profile(t).ptr_width
 }
 
-/// `std.os.Os`'s tag for `t`: `0` Linux, `1` macOS, `2` Windows, `3` WASM.
+/// `std.os.Os`'s tag for `t`: `0` Linux, `1` macOS, `2` Windows, `3` WASM, `4` the 3DS.
 @budget(max_heap_allocs: 0)
 pub fn target_os_tag(t: LlvmTarget) -> u8 {
     target_profile(t).os_tag()

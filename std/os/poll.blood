@@ -260,7 +260,7 @@ priv fn std.rt.uname_arch_word() -> u64 {
         provide { std.rt.WinRtSys } { std.rt.WinRtSys.get_native_system_info(mut info) }
         let w_arch = (info.oem_id & 0xFFFF).to_u16()
         std.rt.win_proc_arch_word(w_arch)
-    } else if std.os.target() is .Wasm {
+    } else if std.os.target() is .Wasm | .Horizon {
         0
     } else {
         let name = std.os.UtsName { bytes: [0; 1536] }
@@ -469,7 +469,7 @@ pub const std.os.EPOLLRDHUP: u32 = 8192;
 pub const std.os.EPOLLONESHOT: u32 = 1073741824;
 pub const std.os.EPOLLET: u32 = 2147483648;
 /// <time.h>'s `CLOCK_MONOTONIC`: 1 on Linux, 6 on Darwin.
-pub const std.os.CLOCK_MONOTONIC: i32 = if std.os.linux() { 1 } else { 6 };
+pub const std.os.CLOCK_MONOTONIC: i32 = match std.os.target() { .Linux => 1, .Horizon => 4, _ => 6 };
 /// Darwin `<time.h>`'s `CLOCK_UPTIME_RAW` (8): matches `mach_absolute_time()` (~41 ns ticks on
 /// Apple Silicon) and pauses while the system is asleep, matching Linux `CLOCK_MONOTONIC`.
 pub const std.os.CLOCK_UPTIME_RAW: i32 = 8;

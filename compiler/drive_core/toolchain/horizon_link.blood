@@ -19,6 +19,8 @@ priv fn horizon_gcc_argv(root: str, objects: Vec<str>, inputs: LinkInputs, elf: 
     argv.push("-specs=3dsx.specs")
     // devkitARM's `crtn.o` carries no stack note; without this `ld` warns on every link.
     argv.push("-Wl,-z,noexecstack")
+    // The runtime's `__wrap__exit` keeps a failing program's message on screen.
+    argv.push("-Wl,--wrap=_exit")
     for o in objects { argv.push(o.clone()) }
     for o in inputs.native_objs { argv.push(o.clone()) }
     for d in inputs.lib_dirs { argv.push("-L$d") }

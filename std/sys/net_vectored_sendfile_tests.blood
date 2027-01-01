@@ -215,7 +215,7 @@ test "send_vectored2 over loopback TCP writes two slices in order and skips empt
 }
 
 test "send_vectored2 reports partial writes on a small send buffer and EAGAIN when nonblocking" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     provide { std.os.Libc, std.sys.Net.Live, std.sys.Clock.Live } {
         let (client, server) = real_pair()?
         defer std.os.close_quiet(move client)

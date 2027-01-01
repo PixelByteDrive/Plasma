@@ -528,7 +528,7 @@ priv fn json_onepass_struct(mut b: std.meta.Builder, s: std.meta.Schema, cx: Jso
             }
         } else {
             quote {
-                if !(std.os.target() is std.os.Os.Wasm) {
+                if !(std.os.target() is std.os.Os.Wasm | std.os.Os.Horizon) {
                     $prefix
                     $ef = $end
                 }

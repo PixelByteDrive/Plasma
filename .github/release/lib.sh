@@ -111,7 +111,7 @@ seed_manifest_path() {
   printf '%s/seed.json\n' "$(dirname "${BASH_SOURCE[0]}")"
 }
 
-# validate_seed_manifest [path]: verify seed.json has a vX.Y.Z tag and 64-hex SHA-256 digests.
+# validate_seed_manifest [path]: verify seed.json has a vX.Y.Z or vX.Y.Z-plasma.N tag and 64-hex SHA-256 digests.
 validate_seed_manifest() {
   local path="${1:-$(seed_manifest_path)}"
   command -v jq > /dev/null 2>&1 || die "jq is required to read $path."
@@ -119,7 +119,7 @@ validate_seed_manifest() {
   jq -e '
     type == "object" and
     (keys | sort == ["sha256", "tag"]) and
-    (.tag | type == "string" and test("\\Av(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\z")) and
+    (.tag | type == "string" and test("\\Av(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-plasma\\.[1-9][0-9]*)?\\z")) and
     (.sha256 | type == "object") and
     (.sha256 | to_entries | length >= 2 and all(
       (.key | test("\\A[a-z0-9_-]+\\z")) and

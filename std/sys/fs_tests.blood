@@ -1871,7 +1871,7 @@ test "SystemFs OFD byte-range locks preserve sibling locks across same-process c
             }
         }
     } else {
-        assert std.os.target_os() == 2u8 || std.os.target_os() == 3u8
+        assert std.os.target_os() == 2u8 || std.os.target_os() >= 3u8
     }
 }
 

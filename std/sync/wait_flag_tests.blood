@@ -441,7 +441,7 @@ priv fn wf_masked_round() -> (bool, bool) needs { std.tasks.Tasks } {
 }
 
 test "WaitFlag.wait_cancel: a set flag answers true, a zero timeout or a cancelled scope false" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     let f = WaitFlag.new();
     assert !f.wait_cancel(.Some(0u64));
     provide { std.tasks.Tasks = std.tasks.PoolTasks } {
@@ -471,7 +471,7 @@ test "WaitFlag.wait_cancel: a set flag answers true, a zero timeout or a cancell
 }
 
 test "WaitFlag.wait_cancel: a live scope honors the timeout and wakes on notify_all" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     let f = WaitFlag.new();
     provide { std.tasks.Tasks = std.tasks.PoolTasks } {
         let (early, elapsed, woke, woke_dt): (bool, u64, bool, u64) = scope {
@@ -496,7 +496,7 @@ test "WaitFlag.wait_cancel: a live scope honors the timeout and wakes on notify_
 }
 
 test "WaitFlag.wait_cancel: cancelling the scope ends an unbounded wait in under 100 ms and leaves the flag unset" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     let f = WaitFlag.new();
     provide { std.tasks.Tasks = std.tasks.PoolTasks } {
         let (took, bumped): (Option<u64>, bool) = wf_cancel_round(f, false, .None);
@@ -548,12 +548,12 @@ priv fn wf_shared_flag_round(timeout_ns: Option<u64>) needs { std.tasks.Tasks } 
 }
 
 test "WaitFlag.wait_cancel: cancelling one waiter leaves a shared flag unset and its other waiter parked" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     provide { std.tasks.Tasks = std.tasks.PoolTasks } { wf_shared_flag_round(.None) }
 }
 
 test "WaitFlag.wait_cancel: timed waits outlive a sibling's cancel but not their own, and a defer waits for the notify" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     provide { std.tasks.Tasks = std.tasks.PoolTasks } {
         wf_shared_flag_round(.Some(2_000_000_000u64));
         wf_shared_flag_round(.Some(std.u64.MAX));
@@ -615,7 +615,7 @@ test "WaitFlag: notify_all wakes wait_cancel after wake counter wraps back to 0"
     assert f.wake.load(Ordering.Acquire) == 1u32;
     WaitFlag.close(move f);
 
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     if !std.rt.fibers_active() && std.rt.pool_width() < 2u64 { return }
     // A live waiter armed while `wake` reads `0`: a lost wake would park it for the full 2 s.
     let g = WaitFlag.new();
@@ -673,7 +673,7 @@ test "WaitFlag: wait_timeout does not exit early when WAIT_FLAG_HAS_WAKE flips s
     assert f.wait_timeout(1_000_000u64);
     WaitFlag.close(move f);
 
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     if !std.rt.fibers_active() && std.rt.pool_width() < 2u64 { return }
     let g = WaitFlag.new();
     let g_addr: u64 = atomic_addr_of(g.state);

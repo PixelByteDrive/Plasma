@@ -98,7 +98,7 @@ test "a refused shared view registration answers ENOMEM and unmaps instead of tr
     let entry: u64 = tbase + (slot << RV_SLOT_SHIFT)
     std.rt.atomic_store_at<u64>(entry, 0xFFFF_FFFF_FFFFu64 << RV_GEN_SHIFT, std.sync.Ordering.Release)
     assert rv_fill_slot(tbase, slot, 4096u64, 1u64).len() == 0u64
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     // The registration of a refused real mapping unmaps it and fails ENOMEM.
     let addr: u64 = provide { std.rt.RtSys } {
         std.rt.RtSys.mmap(0u64, 4096u64, std.rt.PROT_READ | std.rt.PROT_WRITE, std.rt.MAP_PRIVATE | std.rt.MAP_ANON, -1, 0u64)

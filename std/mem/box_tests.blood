@@ -442,7 +442,7 @@ priv fn make_small_bin_tree(d: i32) -> std.Box<BinTree> {
 }
 
 test "cross-thread Portable Box<BinTree> trees allocate on workers and drop on main thread" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     let depths: Vec<i32> = [5i32, 6i32, 5i32, 6i32, 5i32, 6i32, 5i32, 6i32]
     let trees: Vec<std.Box<BinTree>> = provide { std.tasks.Tasks = std.tasks.PoolTasks } {
         std.tasks.par_map(depths.view_of(), |d: i32| -> std.Box<BinTree> {
@@ -781,7 +781,7 @@ priv fn mk_rec_tree_budget_over() -> RecTree {
 test "recursive-enum cells cover <=16B, >16B, mixed variants, spill, clone, move-out, and budget" {
     // 8-byte unary recursive cell on 64-bit non-Wasm charges a 16-byte box_alloc_16 block on both
     // construction and clone (the host @__blood_cell_alloc path charges 8 bytes).
-    if std.os.target_os() != 3u8 && std.mem.size_of<RecUnary>() == 8u64 {
+    if std.os.target_os() < 3u8 && std.mem.size_of<RecUnary>() == 8u64 {
         let b0 = std.perf.heap_bytes()
         let u1 = RecUnary.Succ { next: RecUnary.Zero }
         assert std.perf.heap_bytes() == b0 + 16
@@ -857,7 +857,7 @@ test "recursive-enum cells cover <=16B, >16B, mixed variants, spill, clone, move
 }
 
 test "recursive-enum <=16B cells allocated on one thread drop safely on another" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     provide { std.sys.Threads.Live } {
         let from_parent = mk_rec_tree(5)
         let u_parent = mk_rec_unary(5)

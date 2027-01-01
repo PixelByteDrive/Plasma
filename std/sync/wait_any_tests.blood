@@ -316,7 +316,7 @@ test "a mixed backoff leaves an inbox signal pending until the scan chooses it" 
 
 test "wait_any times out with every source pending, and an empty list waits only for a deadline" {
     // WASM cannot block: a wait with nothing ready answers None at once there.
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     provide { std.sys.Poll.Test } {
         let s = IoSlot.new();
         let ib = s.inbox();
@@ -407,7 +407,7 @@ test "wait_any with a u64.MAX deadline or timer on a VM fiber stays wakeable wit
 }
 
 test "a removed source's stale handle never fires, is refused, and never aliases the row's next occupant" {
-    if std.os.target_os() == 3u8 { return }
+    if std.os.target_os() >= 3u8 { return }
     provide { std.sys.Poll.Test } {
         let s = IoSlot.new();
         let a = s.inbox();
@@ -436,7 +436,7 @@ test "a removed source's stale handle never fires, is refused, and never aliases
 }
 
 test "wait_any parked on a claim wakes when another thread signals an inbox, hands off a sent item or closes a channel" {
-    if chan_fibers_on() || std.os.target_os() == 3u8 { return }
+    if chan_fibers_on() || std.os.target_os() >= 3u8 { return }
     provide { std.sys.Poll.Test, std.tasks.Tasks = std.tasks.PoolTasks } {
         // Binding a stand-in pool page lets the firers wait until the waiter is really parked.
         let page = wt_page();
@@ -495,7 +495,7 @@ test "wait_any parked on a claim wakes when another thread signals an inbox, han
 }
 
 test "remove_chan hands back an item a parked wait took through a hand-off" {
-    if chan_fibers_on() || std.os.target_os() == 3u8 { return }
+    if chan_fibers_on() || std.os.target_os() >= 3u8 { return }
     provide { std.sys.Poll.Test, std.tasks.Tasks = std.tasks.PoolTasks } {
         let page = wt_page();
         let s = IoSlot.new();
@@ -746,7 +746,7 @@ test "wait_any sleeps through an idle pipe and channel and wakes on send, close,
 }
 
 test "a native scope cancel from another thread ends a parked wait_any with Cancelled" {
-    if chan_fibers_on() || std.os.target_os() == 3u8 { return }
+    if chan_fibers_on() || std.os.target_os() >= 3u8 { return }
     provide { std.sys.Poll.Test, std.tasks.Tasks = std.tasks.PoolTasks } {
         let about = Atomic.new<u32>(0u32);
         let page = wt_page();
@@ -783,7 +783,7 @@ test "a native scope cancel from another thread ends a parked wait_any with Canc
 }
 
 test "a polling wait_any ends Cancelled on a scope cancel and leaves an inbox signal sent after it pending" {
-    if chan_fibers_on() || std.os.target_os() == 3u8 { return }
+    if chan_fibers_on() || std.os.target_os() >= 3u8 { return }
     provide { std.sys.Poll.Test, std.tasks.Tasks = std.tasks.PoolTasks } {
         let page = wt_page();
         let sigs = Channel.unbounded<InboxSignal>();
@@ -1024,7 +1024,7 @@ priv fn wt_stress_waiter(chan_a: u64, round: u64) -> u64 needs { std.sys.Poll } 
 }
 
 test "stress: channel sends racing scope cancels and short deadlines lose no item and leave no pin" {
-    if chan_fibers_on() || std.os.target_os() == 3u8 { return }
+    if chan_fibers_on() || std.os.target_os() >= 3u8 { return }
     provide { std.sys.Poll.Test, std.tasks.Tasks = std.tasks.PoolTasks } {
         let ch = Channel.unbounded<u64>();
         // A receiver for the whole run, so a round releasing its own never closes the channel.
@@ -1444,7 +1444,7 @@ test "wait_any credits only host-backed poll timeouts and completed mixed-backof
     // `Poll.Test` returns `Simulated` (never credited), an `EINTR` wrapper returns `Interrupted`,
     // and a cancelled scope returns `Cancelled`. `PoolTasks` keeps this test on the native runner
     // so the native mixed-backoff assertions below always execute (not skipped under VM fibers).
-    if chan_fibers_on() || std.os.target_os() == 3 { return }
+    if chan_fibers_on() || std.os.target_os() >= 3 { return }
     provide { std.sys.Poll.Test, std.tasks.Tasks = std.tasks.PoolTasks } {
         let s = IoSlot.new()
         let fd = provide { std.os.Libc } { std.os.from_raw(43) }

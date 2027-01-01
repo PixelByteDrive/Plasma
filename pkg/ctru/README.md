@@ -25,4 +25,4 @@ pub fn main() {
 
 - One screen draws at a time, and the text console takes the other. `Display.open` clears the console, so print after it.
 - Each `show` copies the whole frame and waits for the next screen refresh. There is no GPU drawing.
-- After `main` returns, the program waits for START before it closes. That comes from the temporary automatic console.
+- A program without a `Display` shows its text by calling `std.sys.Stdio.open_console()`. One that fails keeps its message on screen until START.

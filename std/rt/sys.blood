@@ -7,7 +7,7 @@
 namespace std.rt;
 
 /// `CLOCK_REALTIME`, whose reading is wall-clock nanoseconds since the Unix epoch.
-pub const std.rt.CLOCK_REALTIME: i32 = 0;
+pub const std.rt.CLOCK_REALTIME: i32 = if std.os.target() is .Horizon { 1 } else { 0 };
 
 /// `CLOCK_MONOTONIC`, whose reading only moves forward and never jumps when the host's clock is
 /// set.
@@ -81,7 +81,7 @@ priv fn rt_cputime_ns(clock: i32) -> Option<u64> {
 /// where unsupported or unreadable. Performs no procfs/cgroupfs opens and no heap allocations.
 @overflow(trap)
 pub fn std.rt.proc_cpu_ns() -> u64 {
-    if std.os.target_os() == 2 || std.os.target_os() == 3 { return 0 }
+    if std.os.target_os() > 1 { return 0 }
     let clock = if std.os.linux() {
         CLOCK_PROCESS_CPUTIME_LINUX
     } else {
@@ -147,7 +147,9 @@ priv fn rt_clock_ns(clock: i32) -> i64 {
         if rc != 0 {
             0
         } else {
-            ts.sec.wrapping_mul(1000000000).wrapping_add(ts.nsec)
+            // newlib's `tv_nsec` is 32 bits wide; what follows it is padding.
+            let nsec = if std.os.target() is .Horizon { ts.nsec & 0xffff_ffff } else { ts.nsec }
+            ts.sec.wrapping_mul(1000000000).wrapping_add(nsec)
         }
     }
 }

@@ -4613,7 +4613,7 @@ test "R4: ancestor ScopeMeta chain, pin/release, TLS-owned box unwind, worker re
 }
 
 test "pool_wait_published blocks until POOL_SPAWNED_OFF publishes slot without marking POOL_PARKED_OFF" {
-    if std.os.target_os() == 3u8 { return () }
+    if std.os.target_os() >= 3u8 { return () }
     let page: u64 = unwind_zero_buf(POOL_PAGE_BYTES)
     let flags: u64 = unwind_zero_buf(16u64) // [0]=observed_seq_plus_1, [8]=passed
     defer { rt_free(page); rt_free(flags) }
@@ -11050,7 +11050,7 @@ test "cpu_max_parse, keepalive encoding, and pool_apply_ctl_target clamping" {
     std.rt.atomic_store_at<u64>(page + POOL_KEEPALIVE_NS_OFF, pool_keepalive_encode(0u64), std.sync.Ordering.Release)
     let t0: u64 = std.rt.monotonic_ns()
     assert pool_park_idle_on(page, 3u64)
-    if std.os.target_os() != 3u8 { assert sub_sat_u64(std.rt.monotonic_ns(), t0) >= CARRIER_IDLE_MIN_NS }
+    if std.os.target_os() < 3u8 { assert sub_sat_u64(std.rt.monotonic_ns(), t0) >= CARRIER_IDLE_MIN_NS }
 
     // pool_apply_ctl_target_with shrinks and recovers within base_target without mutating base_target.
     std.rt.atomic_store_at<u64>(page + POOL_BASE_TARGET_OFF, 4u64, std.sync.Ordering.Release)
@@ -11192,7 +11192,7 @@ priv fn pool_chunk_unmap(addr: u64) {
     if addr == 0u64 { return () }
     if std.os.target_os() == 2u8 {
         let _ = provide { std.rt.WinRtSys } { std.rt.WinRtSys.virtual_free(win_opt_ptr(addr), 0u64, WIN_MEM_RELEASE) }
-    } else if std.os.target_os() != 3u8 {
+    } else if std.os.target_os() < 3u8 {
         let _ = provide { std.rt.RtSys } { std.rt.RtSys.munmap(addr, POOL_CHUNK_BYTES) }
     }
 }
@@ -11723,7 +11723,7 @@ test "pool_preempt_scan, bind, wake guard, and flag bits satisfy Track C4 invari
     // Passive tokens are rejected by block_token_held; pool_preempt_bind never caches synthetic pages.
     assert !block_token_held(BlockToken { page_id: 1u64, slot: 1u64 | BLK_TOKEN_PASSIVE_BIT, gen: 1u64 })
     assert block_token_held(BlockToken { page_id: 1u64, slot: 1u64, gen: 1u64 })
-    if std.os.target_os() != 3 && std.perf.steps() == 0 {
+    if std.os.target_os() < 3 && std.perf.steps() == 0 {
         let saved_pp: u64 = tls_get(TLS_PREEMPT_PTR)
         let saved_root: u64 = std.rt.atomic_load_at<u64>(root_at(ROOT_POOL_PAGE), std.sync.Ordering.Acquire)
         defer {
@@ -11815,7 +11815,7 @@ test "BLOOD_THREADS sets PoolTasks width above cpu_count up to carrier_limit and
     assert pool_base_want(3u64, POOL_MAX_SLOTS + 999u64) == POOL_MAX_SLOTS
     assert pool_base_want(POOL_MAX_SLOTS + 99u64, 0u64) == POOL_MAX_SLOTS
 
-    if std.os.target_os() == 3u8 {
+    if std.os.target_os() >= 3u8 {
         assert pool_width() == 1u64
         return ()
     }

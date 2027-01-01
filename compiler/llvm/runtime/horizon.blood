@@ -4,15 +4,41 @@ namespace compiler;
 /// Appends the 3DS definitions to a runtime unit.
 ///
 /// - `posix_memalign`, which newlib lacks, over `memalign`.
+/// - `openat`, `fstatat`, `mkdirat` and `unlinkat`, which newlib lacks, for the working directory
+///   only (`std`'s `AT_FDCWD`, -2); any other directory fails with `ENOSYS`.
+/// - `pread` and `pwrite`, which newlib lacks: they move the file's position and put it back, so
+///   two threads must not share a descriptor.
+/// - `getentropy` over the system's SSL service, whose random generator is cryptographic.
+/// - `__blood_3ds_dir_*`, a directory listing `std` can call with plain integers.
 /// - `__stacksize__`, raising libctru's 32 KiB default main stack to 1 MiB.
-/// - A constructor that opens a text console on the top screen, and an exit hook that keeps it
-///   visible until START. A program that drives the screen itself will need to turn both off once
-///   `std` has a 3DS platform layer.
+/// - A constructor that readies the screens, and no more: libctru's `gfxInitDefault` must run once.
+/// - `__blood_3ds_console_*`, `std`'s text console on the top screen.
+/// - `__blood_3ds_kept`, where output goes while no console is open: it keeps the last 2 KiB.
+/// - `__wrap__exit`, which the link puts in front of every `_exit` (`-Wl,--wrap=_exit`). A program
+///   ending in a failure first shows what it printed, opening a console if it has none, and waits
+///   for START.
 pub fn push_horizon_runtime(mut out: str) {
     out.push(r#"@__stacksize__ = global i32 1048576, align 4
 
 declare ptr @memalign(i32, i32) nounwind
-declare i32 @atexit(ptr) nounwind
+declare i32 @open(ptr, i32, ...) nounwind
+declare i32 @stat(ptr, ptr) nounwind
+declare i32 @unlink(ptr) nounwind
+declare i32 @rmdir(ptr) nounwind
+declare i32 @mkdir(ptr, i32) nounwind
+declare i64 @lseek(i32, i64, i32) nounwind
+declare i32 @read(i32, ptr, i32) nounwind
+declare ptr @opendir(ptr) nounwind
+declare ptr @readdir(ptr) nounwind
+declare i32 @closedir(ptr) nounwind
+declare i32 @strlen(ptr) nounwind
+declare ptr @memcpy(ptr, ptr, i32) nounwind
+declare ptr @memmove(ptr, ptr, i32) nounwind
+declare void @__real__exit(i32) noreturn nounwind
+declare i32 @sslcInit(i32) nounwind
+declare i32 @sslcGenerateRandomData(ptr, i32) nounwind
+declare void @sslcExit() nounwind
+
 declare void @gfxInitDefault() nounwind
 declare ptr @consoleInit(i32, ptr) nounwind
 declare zeroext i1 @aptMainLoop() nounwind
@@ -35,7 +61,198 @@ nomem:
   ret i32 12
 }
 
-define internal void @__blood_3ds_wait_for_start() nounwind {
+define internal i32 @__blood_3ds_fail(i32 %code) nounwind {
+entry:
+  %e = call ptr @__errno()
+  store i32 %code, ptr %e, align 4
+  ret i32 -1
+}
+
+define i32 @openat(i32 %dir, ptr %path, i32 %flags, i32 %mode) nounwind {
+entry:
+  %cwd = icmp eq i32 %dir, -2
+  br i1 %cwd, label %ok, label %bad
+ok:
+  %fd = call i32 (ptr, i32, ...) @open(ptr %path, i32 %flags, i32 %mode)
+  ret i32 %fd
+bad:
+  %r = call i32 @__blood_3ds_fail(i32 88)
+  ret i32 %r
+}
+
+define i32 @fstatat(i32 %dir, ptr %path, ptr %st, i32 %flags) nounwind {
+entry:
+  %cwd = icmp eq i32 %dir, -2
+  br i1 %cwd, label %ok, label %bad
+ok:
+  %rc = call i32 @stat(ptr %path, ptr %st)
+  ret i32 %rc
+bad:
+  %r = call i32 @__blood_3ds_fail(i32 88)
+  ret i32 %r
+}
+
+define i32 @mkdirat(i32 %dir, ptr %path, i32 %mode) nounwind {
+entry:
+  %cwd = icmp eq i32 %dir, -2
+  br i1 %cwd, label %ok, label %bad
+ok:
+  %rc = call i32 @mkdir(ptr %path, i32 %mode)
+  ret i32 %rc
+bad:
+  %r = call i32 @__blood_3ds_fail(i32 88)
+  ret i32 %r
+}
+
+define i32 @unlinkat(i32 %dir, ptr %path, i32 %flags) nounwind {
+entry:
+  %cwd = icmp eq i32 %dir, -2
+  br i1 %cwd, label %ok, label %bad
+ok:
+  %bit = and i32 %flags, 128
+  %file = icmp eq i32 %bit, 0
+  br i1 %file, label %un, label %rm
+un:
+  %u = call i32 @unlink(ptr %path)
+  ret i32 %u
+rm:
+  %d = call i32 @rmdir(ptr %path)
+  ret i32 %d
+bad:
+  %r = call i32 @__blood_3ds_fail(i32 88)
+  ret i32 %r
+}
+
+define i32 @pread(i32 %fd, ptr %buf, i32 %n, i64 %at) nounwind {
+entry:
+  %was = call i64 @lseek(i32 %fd, i64 0, i32 1)
+  %now = call i64 @lseek(i32 %fd, i64 %at, i32 0)
+  %failed = icmp slt i64 %now, 0
+  br i1 %failed, label %bad, label %ok
+ok:
+  %got = call i32 @read(i32 %fd, ptr %buf, i32 %n)
+  %back = call i64 @lseek(i32 %fd, i64 %was, i32 0)
+  ret i32 %got
+bad:
+  ret i32 -1
+}
+
+define i32 @pwrite(i32 %fd, ptr %buf, i32 %n, i64 %at) nounwind {
+entry:
+  %was = call i64 @lseek(i32 %fd, i64 0, i32 1)
+  %now = call i64 @lseek(i32 %fd, i64 %at, i32 0)
+  %failed = icmp slt i64 %now, 0
+  br i1 %failed, label %bad, label %ok
+ok:
+  %put = call i32 @write(i32 %fd, ptr %buf, i32 %n)
+  %back = call i64 @lseek(i32 %fd, i64 %was, i32 0)
+  ret i32 %put
+bad:
+  ret i32 -1
+}
+
+define i32 @getentropy(ptr %buf, i32 %n) nounwind {
+entry:
+  %opened = call i32 @sslcInit(i32 0)
+  %closed = icmp slt i32 %opened, 0
+  br i1 %closed, label %bad, label %ok
+ok:
+  %rc = call i32 @sslcGenerateRandomData(ptr %buf, i32 %n)
+  call void @sslcExit()
+  %failed = icmp slt i32 %rc, 0
+  br i1 %failed, label %bad, label %done
+done:
+  ret i32 0
+bad:
+  %r = call i32 @__blood_3ds_fail(i32 5)
+  ret i32 %r
+}
+
+define i32 @__blood_3ds_dir_open(ptr %path) nounwind {
+entry:
+  %dir = call ptr @opendir(ptr %path)
+  %none = icmp eq ptr %dir, null
+  br i1 %none, label %bad, label %ok
+ok:
+  %handle = ptrtoint ptr %dir to i32
+  ret i32 %handle
+bad:
+  ret i32 -1
+}
+
+define i32 @__blood_3ds_dir_next(i32 %handle, ptr %buf, i32 %cap) nounwind {
+entry:
+  %dir = inttoptr i32 %handle to ptr
+  %e = call ptr @__errno()
+  store i32 0, ptr %e, align 4
+  %entry_at = call ptr @readdir(ptr %dir)
+  %none = icmp eq ptr %entry_at, null
+  br i1 %none, label %end, label %ok
+end:
+  %code = load i32, ptr %e, align 4
+  %stopped = icmp eq i32 %code, 0
+  %last = select i1 %stopped, i32 0, i32 -1
+  ret i32 %last
+ok:
+  %name = getelementptr inbounds i8, ptr %entry_at, i32 5
+  %len = call i32 @strlen(ptr %name)
+  %long = icmp ugt i32 %len, %cap
+  br i1 %long, label %bad, label %fits
+fits:
+  %copied = call ptr @memcpy(ptr %buf, ptr %name, i32 %len)
+  %type_at = getelementptr inbounds i8, ptr %entry_at, i32 4
+  %type = load i8, ptr %type_at, align 1
+  %wide = zext i8 %type to i32
+  %high = shl i32 %wide, 16
+  %both = or i32 %high, %len
+  ret i32 %both
+bad:
+  %r = call i32 @__blood_3ds_fail(i32 91)
+  ret i32 %r
+}
+
+define i32 @__blood_3ds_dir_close(i32 %handle) nounwind {
+entry:
+  %dir = inttoptr i32 %handle to ptr
+  %rc = call i32 @closedir(ptr %dir)
+  ret i32 %rc
+}
+
+; libsysbase's `devoptab_t`, 32 words: `write_r` is the fifth, and no other call is offered.
+@devoptab_list = external global [0 x ptr]
+@__blood_3ds_kept_name = private constant [5 x i8] c"kept\00"
+@__blood_3ds_kept = internal constant { ptr, i32, ptr, ptr, ptr, [27 x ptr] } { ptr @__blood_3ds_kept_name, i32 0, ptr null, ptr null, ptr @__blood_3ds_keep, [27 x ptr] zeroinitializer }, align 4
+@__blood_3ds_text = internal global [2048 x i8] zeroinitializer
+@__blood_3ds_text_len = internal global i32 0, align 4
+
+define internal i32 @__blood_3ds_keep(ptr %reent, ptr %file, ptr %from, i32 %n) nounwind {
+entry:
+  %long = icmp ugt i32 %n, 2048
+  %skip = sub i32 %n, 2048
+  %drop = select i1 %long, i32 %skip, i32 0
+  %src = getelementptr inbounds i8, ptr %from, i32 %drop
+  %add = sub i32 %n, %drop
+  %len = load i32, ptr @__blood_3ds_text_len, align 4
+  %room = sub i32 2048, %add
+  %fits = icmp ule i32 %len, %room
+  %stay = select i1 %fits, i32 %len, i32 %room
+  %gone = sub i32 %len, %stay
+  %tail = getelementptr inbounds i8, ptr @__blood_3ds_text, i32 %gone
+  %moved = call ptr @memmove(ptr @__blood_3ds_text, ptr %tail, i32 %stay)
+  %to = getelementptr inbounds i8, ptr @__blood_3ds_text, i32 %stay
+  %copied = call ptr @memcpy(ptr %to, ptr %src, i32 %add)
+  %total = add i32 %stay, %add
+  store i32 %total, ptr @__blood_3ds_text_len, align 4
+  ret i32 %n
+}
+
+define void @__blood_3ds_console_open() nounwind {
+entry:
+  %console = call ptr @consoleInit(i32 0, ptr null)
+  ret void
+}
+
+define void @__blood_3ds_console_wait() nounwind {
 entry:
   br label %loop
 loop:
@@ -53,15 +270,41 @@ frame:
   call void @gspWaitForEvent(i32 2, i1 zeroext true)
   br label %loop
 done:
-  call void @gfxExit()
   ret void
 }
+
+define void @__wrap__exit(i32 %code) noreturn nounwind {
+entry:
+  %good = icmp eq i32 %code, 0
+  br i1 %good, label %leave, label %failed
+failed:
+  %slot = getelementptr inbounds [0 x ptr], ptr @devoptab_list, i32 0, i32 1
+  %device = load ptr, ptr %slot, align 4
+  %hidden = icmp eq ptr %device, @__blood_3ds_kept
+  br i1 %hidden, label %show, label %wait
+show:
+  call void @__blood_3ds_console_open()
+  %len = load i32, ptr @__blood_3ds_text_len, align 4
+  %shown = call i32 @write(i32 1, ptr @__blood_3ds_text, i32 %len)
+  br label %wait
+wait:
+  %asked = call i32 @write(i32 1, ptr @__blood_3ds_ended, i32 46)
+  call void @__blood_3ds_console_wait()
+  br label %leave
+leave:
+  call void @gfxExit()
+  call void @__real__exit(i32 %code)
+  unreachable
+}
+@__blood_3ds_ended = private constant [46 x i8] c"\0AThe program failed. Press START to close it.\0A"
 
 define internal void @__blood_3ds_init() nounwind {
 entry:
   call void @gfxInitDefault()
-  %console = call ptr @consoleInit(i32 0, ptr null)
-  %registered = call i32 @atexit(ptr @__blood_3ds_wait_for_start)
+  %out = getelementptr inbounds [0 x ptr], ptr @devoptab_list, i32 0, i32 1
+  %err = getelementptr inbounds [0 x ptr], ptr @devoptab_list, i32 0, i32 2
+  store ptr @__blood_3ds_kept, ptr %out, align 4
+  store ptr @__blood_3ds_kept, ptr %err, align 4
   ret void
 }
 

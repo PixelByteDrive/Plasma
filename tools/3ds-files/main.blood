@@ -1,0 +1,55 @@
+/// Uses `std`'s files and clocks on the SD card, and prints one line for each check. Everything it
+/// writes stays in `sdmc:/blood-files`, which it removes at the end except for `report.txt`.
+namespace files3ds
+
+priv const ROOT: str = "sdmc:/blood-files"
+
+priv fn checks() -> Vec<(str, bool)> needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<(str, bool)> = []
+    if std.sys.Fs.exists(ROOT)? { std.sys.Fs.remove_tree(ROOT)? }
+    std.sys.Fs.make_dir_all("$ROOT/a/b")?
+    let path = "$ROOT/a/note.txt"
+    std.sys.Fs.write(path, std.slice.to_vec(b"hello 3DS"))?
+    out.push(("write and read back", std.sys.Fs.read_text(path)? == "hello 3DS"))
+    let meta = std.sys.Fs.stat(path)?
+    out.push(("size", meta.len == 9))
+    out.push(("kind", meta.kind is std.sys.FileKind.File && std.sys.Fs.stat("$ROOT/a")?.kind is std.sys.FileKind.Dir))
+    let names = [e.name.clone() for e in std.sys.Fs.list("$ROOT/a")?]
+    names.sort()
+    out.push(("list", std.text.join(names, ",") == "b,note.txt"))
+    let none: Option<str> = try std.sys.Fs.read_text("$ROOT/none")
+    out.push(("a missing file fails", none is .None && !std.sys.Fs.exists("$ROOT/none")?))
+    std.sys.Fs.write(path, std.slice.to_vec(b"second"))?
+    out.push(("write over a file", std.sys.Fs.read_text(path)? == "second"))
+    std.sys.Fs.write("$ROOT/a/b/moved.txt", std.slice.to_vec(b"in the way"))?
+    std.sys.Fs.rename(path, "$ROOT/a/b/moved.txt")?
+    out.push(("rename", !std.sys.Fs.exists(path)? && std.sys.Fs.read_text("$ROOT/a/b/moved.txt")? == "second"))
+    std.sys.Fs.rename("$ROOT/a/b/moved.txt", "$ROOT/a/b/Moved.txt")?
+    let after = [e.name.clone() for e in std.sys.Fs.list("$ROOT/a/b")?]
+    out.push(("rename to another case (${std.text.join(after, ",")})", std.sys.Fs.read_text("$ROOT/a/b/moved.txt")? == "second" && after.len() == 1))
+    std.sys.Fs.remove("$ROOT/a/b/moved.txt")?
+    out.push(("remove", !std.sys.Fs.exists("$ROOT/a/b/moved.txt")?))
+    let big: Vec<u8> = [(i % 251).to_u8() for i in 0u64..100000]
+    std.sys.Fs.write("$ROOT/big.bin", big.clone())?
+    out.push(("100 kB", std.sys.Fs.read("$ROOT/big.bin")? == big))
+    let start = std.sys.Clock.now()
+    std.sys.Clock.sleep(std.time.millis(200))
+    let took = (std.sys.Clock.now() - start) / 1_000_000
+    out.push(("sleep 200 ms (took $took)", took >= 195 && took < 400))
+    // Any time after 2020 means the clock is read, not zero.
+    out.push(("wall clock", std.sys.Clock.wall().ns > 1_577_836_800_000_000_000))
+    std.sys.Fs.remove_tree("$ROOT/a")?
+    std.sys.Fs.remove("$ROOT/big.bin")?
+    out.push(("remove a tree", !std.sys.Fs.exists("$ROOT/a")?))
+    out
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Stdio.open_console()
+    let report: str = ""
+    for (name, ok) in checks()? { report.push("${if ok { "ok  " } else { "FAIL" }} $name\n") }
+    std.sys.Stdio.write_out(report)?
+    std.sys.Fs.write("$ROOT/report.txt", std.bytes.of_str(report))?
+    std.sys.Stdio.write_out("Press START to exit\n")?
+    std.sys.Stdio.wait_for_start()
+}

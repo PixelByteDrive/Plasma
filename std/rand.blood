@@ -176,7 +176,7 @@ pub shareable service std.sys.Random default std.sys.Random.Live {
 /// The C call `std.sys.Random.Live` makes on Linux and WASI: `getentropy` (glibc 2.25+), at most
 /// 256 bytes a call; `-1` and `errno` on failure. Still declared on macOS for direct callers,
 /// though `std.sys.Random.Live` uses `CCRandomGenerateBytes` there.
-@target(os: "linux", os: "macos", os: "wasm")
+@target(os: "linux", os: "macos", os: "wasm", os: "3ds")
 pub shareable extern service std.os.RandomSys {
     fn getentropy(mut buf: [u8]) -> i32 fails { std.os.Errno } = "getentropy";
 }

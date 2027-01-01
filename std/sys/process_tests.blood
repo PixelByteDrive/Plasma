@@ -872,7 +872,7 @@ priv fn pipe_bytes_has_nl(b: std.bytes.Bytes) -> bool {
 }
 
 test "PipeChild streams interactive lines before close_stdin and reads stderr" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return };
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return };
     let fds_before: u64 = if std.os.linux() {
         provide { std.sys.FsSys, std.sys.SystemFs } { std.sys.Fs.list("/proc/self/fd")?.len() }
     } else { 0u64 };
@@ -945,7 +945,7 @@ test "PipeChild streams interactive lines before close_stdin and reads stderr" {
 }
 
 test "PipeChild read_within times out on silent child without altering buffer and abort reaps cleanly" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return };
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return };
     let fds_before: u64 = if std.os.linux() {
         provide { std.sys.FsSys, std.sys.SystemFs } { std.sys.Fs.list("/proc/self/fd")?.len() }
     } else { 0u64 };
@@ -1043,7 +1043,7 @@ test "PipeChild read_within times out on silent child without altering buffer an
 }
 
 test "PipeChild read_within drains large stderr without deadlocking stdout" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return };
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return };
     provide { std.sys.SystemProcess } {
         let cmd: std.sys.Command = sh("head -c 262144 /dev/zero | tr '\\0' 'E' >&2; printf 'ready\\n'; cat >/dev/null");
         std.sys.timeout(mut cmd, 15_000_000_000u64);
@@ -1072,7 +1072,7 @@ test "PipeChild read_within drains large stderr without deadlocking stdout" {
 }
 
 test "PipeChild enforces command budget before returning continuous or buffered stdout" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return };
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return };
     provide { std.sys.SystemProcess } {
         let cmd: std.sys.Command = sh("while true; do printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n'; done");
         std.sys.timeout(mut cmd, 80_000_000u64);
@@ -1127,7 +1127,7 @@ test "PipeChild enforces command budget before returning continuous or buffered 
 }
 
 test "PipeChild read_within bounds sibling stderr drain on continuous stderr" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return };
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return };
     provide { std.sys.SystemProcess } {
         let cmd: std.sys.Command = sh("while true; do printf 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\n' >&2; done");
         std.sys.timeout(mut cmd, 5_000_000_000u64);
@@ -1950,7 +1950,7 @@ test "a program word that is not UTF-8 never escapes inside `IoError.path`" {
 }
 
 test "SystemProcess.run_status and spawn_stdin are worker-shareable and run concurrently across fork" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     provide { std.tasks.PoolTasks, std.sys.SystemProcess } {
         // 1. Two independent commands via SystemProcess.run_status run concurrently on worker threads.
         let t0: u64 = std.rt.monotonic_ns();
@@ -2252,7 +2252,7 @@ test "non-system Process layers refuse all standalone native process runners wit
         assert each_err is Option.Some { value: std.sys.IoError { kind, .. } } && kind == std.sys.IoKind.Denied
         assert each_out.len() == 0u64 && !each_called && each_prog.completed == 0u64
     }
-    if std.os.target_os() != 2u8 && std.os.target_os() != 3u8 {
+    if std.os.target_os() != 2u8 && std.os.target_os() < 3u8 {
         provide { std.sys.SystemProcess } {
             let ok_out = std.sys.run_bytes(sh("true"), 0u64)?
             assert ok_out.status is std.sys.Exit.Code { code: 0u8 }
@@ -2283,7 +2283,7 @@ test "incompatible SpawnOptions combinations fail with IoKind.Invalid" {
 }
 
 test "spawn_stdin_raw, spawn_stdout_raw, ReadPipeChild, run_raw_inherit round-trip raw bytes and close yes promptly" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td: std.r#test.TempDir = std.r#test.TempDir.with_prefix("b2-raw-pipes")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -2574,7 +2574,7 @@ priv fn drain_read_pipe(mut rc: std.sys.ReadPipeChild) -> std.bytes.Bytes needs 
 }
 
 test "raw POSIX launchers open Stream.File FIFO once without sending premature EOF to waiting reader" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     provide { std.sys.SystemProcess } {
         let root: str = provide { std.os.Libc } { std.os.temp_dir("/tmp", "b2_proc_fifo")? }
         defer { provide { std.os.Libc } { cleanup_dir_quiet(root.clone()) } }
@@ -2938,7 +2938,7 @@ priv fn run_fifo_case(
 }
 
 test "run_status opens Stream.File FIFO once, defers truncation until setup succeeds, and reports missing parent dir" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     let fds_before: u64 = if std.os.linux() {
         provide { std.sys.FsSys, std.sys.SystemFs } { std.sys.Fs.list("/proc/self/fd")?.len() }
     } else { 0u64 }
@@ -3053,7 +3053,7 @@ test "run_status opens Stream.File FIFO once, defers truncation until setup succ
 }
 
 test "spawn_stdin opens Stream.File once without probing and preserves stdout when stderr fails" {
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     let fds_before: u64 = if std.os.linux() {
         provide { std.sys.FsSys, std.sys.SystemFs } { std.sys.Fs.list("/proc/self/fd")?.len() }
     } else { 0u64 }
@@ -3273,7 +3273,7 @@ test "Stream.File append mode creates, preserves, shares stdout and stderr, and 
     assert (f_norm & WINP_DETACHED_PROCESS) == 0u32
     assert (f_norm & WINP_CREATE_NEW_PROCESS_GROUP) == 0u32
 
-    if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 { return }
+    if std.os.target_os() == 2u8 || std.os.target_os() >= 3u8 { return }
     let fds_before: u64 = if std.os.linux() {
         provide { std.sys.FsSys, std.sys.SystemFs } { std.sys.Fs.list("/proc/self/fd")?.len() }
     } else { 0u64 }

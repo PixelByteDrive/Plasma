@@ -1356,7 +1356,7 @@ priv enum std.os.NetPollArmed {
 /// `closesocket` never runs inside an `FlsAlloc` callback under the loader lock), when the thread's
 /// heap-allocation budget is exhausted, or when the OS cannot open a descriptor (e.g. `EMFILE`).
 priv fn std.net_wake_cell_get() -> u64 {
-    if std.perf.steps() != 0 || std.os.target() is .Wasm { return 0 }
+    if std.perf.steps() != 0 || std.os.target() is .Wasm | .Horizon { return 0 }
     let tag = if std.os.target() is .Windows {
         std.sys.WAKE_CHANNEL_TOKEN.raw
     } else {
@@ -1586,7 +1586,7 @@ priv fn net_wake_pid() -> u64 {
 /// Releases the calling thread's cached [[TLS_NET_WAKE]] cell, if any. Idempotent and
 /// step-uncounted for `worker_teardown` and POSIX `buf_flush`.
 priv fn net_wake_thread_exit() {
-    if std.os.target() is .Wasm { return }
+    if std.os.target() is .Wasm | .Horizon { return }
     let cell = tls_get(TLS_NET_WAKE)
     if cell == 0 { return }
     tls_set(TLS_NET_WAKE, 0)

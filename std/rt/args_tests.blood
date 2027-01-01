@@ -115,7 +115,7 @@ test "rt_str_at and rt_utf8_valid do not read past a protected page boundary" {
             assert std.rt.WinRtSys.virtual_protect(win_opt_ptr(m + page), page, WIN_PAGE_NOACCESS, mut old_prot) != 0i32
             m
         }
-    } else if std.os.target_os() != 3u8 {
+    } else if std.os.target_os() < 3u8 {
         provide { RtSys } {
             let m: u64 = RtSys.mmap(0u64, page * 2u64, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0u64)
             assert m != MAP_FAILED
@@ -143,11 +143,11 @@ test "rt_str_at and rt_utf8_valid do not read past a protected page boundary" {
         assert rt_utf8_valid(q, 15u64)
         if std.os.target_os() == 2u8 {
             assert provide { std.rt.WinRtSys } { std.rt.WinRtSys.virtual_free(win_opt_ptr(map), 0u64, WIN_MEM_RELEASE) != 0i32 }
-        } else if std.os.target_os() != 3u8 {
+        } else if std.os.target_os() < 3u8 {
             assert provide { RtSys } { RtSys.munmap(map, page * 2u64) == 0 }
         }
     }
-    assert map != 0u64 || std.os.target_os() == 3u8
+    assert map != 0u64 || std.os.target_os() >= 3u8
 }
 
 test "forked child reads non-UTF-8 argv via arg_at, args, arg_bytes, args_bytes, SystemEnv and argv0 without trapping" {

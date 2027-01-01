@@ -56,6 +56,7 @@ pub fn std.sys.stat_layout() -> std.sys.StatLayout {
     if std.os.target() is .Wasm {
         return std.sys.wasi_stat_layout()
     }
+    if std.os.target() is .Horizon { return newlib_stat_layout() }
     // Windows packs `CStat` at Darwin's offsets (`win_pack_cstat`), except words 15..17 hold its
     // 32-bit link count, volume serial and high file-ID half. Only macOS fills
     // `st_birthtimespec` (byte 80, word 10). A `.None` here keeps [[std.sys.stat_birth]] from
@@ -71,6 +72,12 @@ pub fn std.sys.stat_layout() -> std.sys.StatLayout {
         (0u64, 48u64, 65535u64)
     }
     std.sys.StatLayout { dev_mask: 0xffffffff, rdev_at: 3, rdev_mask: 0xffffffff, mode_at: 0, mode_shift: 32, nlink_at, nlink_shift, nlink_mask, size_at: 12, blocks_at: 13, atime_at: 4, mtime_at: 6, ctime_at: 8, ino_at: 1, uid_at: 2, uid_shift: 0, gid_at: 2, gid_shift: 32, flags_at: 14, flags_shift: 32, birth_at: birth_at }
+}
+
+/// newlib's `struct stat` on the 3DS in words (96 bytes, 8-byte aligned). `st_ino` is the high half
+/// of word 0, above `st_dev`, and `st_blocks` the high half of word 10 ([[std.sys.stat_blocks]]).
+priv fn newlib_stat_layout() -> std.sys.StatLayout {
+    std.sys.StatLayout { dev_mask: 0xffff_ffff, rdev_at: 2, rdev_mask: 0, mode_at: 1, mode_shift: 0, nlink_at: 1, nlink_shift: 32, nlink_mask: 65535, size_at: 3, blocks_at: 10, atime_at: 4, mtime_at: 6, ctime_at: 8, ino_at: 0, uid_at: 1, uid_shift: 48, gid_at: 11, gid_shift: 0, flags_at: 11, flags_shift: 0, birth_at: .None }
 }
 
 /// `wasi-libc`'s `struct stat` in words (`wasm32-wasip1`, 144 bytes, 8-byte aligned): matches
@@ -189,7 +196,7 @@ pub fn std.sys.put_stat(mut words: [i64; 18], mode: i64, size: i64) {
     words[n.size_at] = size;
 }
 
-/// Decodes a `wasi-libc` `struct timespec` starting at word `at`: `tv_sec` (`i64`) at `at` and
+/// Decodes a `wasi-libc` or newlib `struct timespec` starting at word `at`: `tv_sec` (`i64`) at `at` and
 /// `tv_nsec` (`long`, signed 32-bit) in the low 32 bits of `at + 1`, ignoring the 4-byte tail
 /// padding in the high half on little-endian `wasm32`.
 pub fn std.sys.stat_timespec_wasi(st: std.sys.CStat, at: u64) -> std.os.Timespec {
@@ -198,7 +205,7 @@ pub fn std.sys.stat_timespec_wasi(st: std.sys.CStat, at: u64) -> std.os.Timespec
 }
 
 fn stat_timespec_at(st: std.sys.CStat, at: u64) -> std.os.Timespec {
-    if std.os.target() is .Wasm {
+    if std.os.target() is .Wasm | .Horizon {
         std.sys.stat_timespec_wasi(st, at)
     } else {
         std.os.Timespec { sec: st.words[at], nsec: st.words[at + 1] }
@@ -295,12 +302,13 @@ pub fn std.sys.stat_nlink(st: std.sys.CStat) -> u64 {
 
 /// The `st_blocks` (512-byte blocks) of `st`: byte 104 on Darwin/Windows, byte 64 on Linux and WASM.
 pub fn std.sys.stat_blocks(st: std.sys.CStat) -> i64 {
-    st.words[std.sys.stat_layout().blocks_at]
+    let word = st.words[std.sys.stat_layout().blocks_at]
+    if std.os.target() is .Horizon { (word.to_u64() >> 32).to_i64() } else { word }
 }
 
 /// The `st_flags` of `st`: `u32` at byte 116 on Darwin, `0` on Linux and WASM.
 pub fn std.sys.stat_flags(st: std.sys.CStat) -> u32 {
-    if std.os.target() is .Linux | .Wasm { return 0 }
+    if std.os.target() is .Linux | .Wasm | .Horizon { return 0 }
     let n: std.sys.StatLayout = std.sys.stat_layout();
     ((st.words[n.flags_at].to_u64() >> n.flags_shift) & 0xffffffffu64).to_u32()
 }
@@ -527,10 +535,42 @@ pub struct std.os.DirListing {
     invalid: Vec<Vec<u8>>,
 }
 
+/// The 3DS runtime's directory listing (`compiler/llvm/runtime/horizon.blood`), over `readdir`: the
+/// 3DS has no call that packs entries and cannot open a directory as a file. `next` copies a name
+/// into `buf` and answers `d_type << 16 | length`, or `0` after the last entry. Each listing has its own handle.
+@target(os = "3ds")
+priv shareable extern service HorizonDirSys {
+    fn open(path: str) -> i32 fails { std.os.Errno } = "__blood_3ds_dir_open"
+    fn next(dir: i32, mut buf: [u8]) -> i32 fails { std.os.Errno } = "__blood_3ds_dir_next"
+    fn close(dir: i32) -> i32 = "__blood_3ds_dir_close"
+}
+
+/// [[list_into_lossless]] on the 3DS.
+priv fn list_horizon(path: str, mut out: Vec<std.sys.DirEntry>, mut invalid: Vec<Vec<u8>>) -> i32 {
+    provide { HorizonDirSys } {
+        try {
+            let dir = HorizonDirSys.open(path)?
+            defer { let _ = HorizonDirSys.close(dir) }
+            // FAT names hold at most 255 UTF-16 units, three UTF-8 bytes each.
+            let buf: Vec<u8> = Vec.filled(768, 0u8)
+            loop {
+                let got = HorizonDirSys.next(dir, mut buf)?.to_u32()
+                if got == 0 { break 0 }
+                let len = (got & 0xffff).to_u64()
+                if dot_entry(len, buf[0], buf[len - 1]) { continue }
+                push_entry(-1, buf[0..len], (got >> 16).to_u8(), false, UnknownEntry.StatFd, mut out, mut invalid)
+            }
+        } catch {
+            std.os.Errno { code } => code
+        }
+    }
+}
+
 /// Appends the entries of the directory at `path` to `out`, skipping `.` and `..` and sending
 /// each non-UTF-8 name to `invalid` as its raw bytes: `0`, or the `errno` opening or reading it
 /// failed with.
 priv fn list_into_lossless(path: str, mut out: Vec<std.sys.DirEntry>, mut invalid: Vec<Vec<u8>>) -> i32 needs { std.os.Libc } {
+    if std.os.target() is .Horizon { return list_horizon(path, mut out, mut invalid) }
     try {
         let fd: std.os.Fd = std.os.open(path, std.os.O_RDONLY | std.os.o_directory(), 0)?;
         defer std.os.close_quiet(move fd);

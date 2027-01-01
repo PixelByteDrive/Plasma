@@ -212,7 +212,7 @@ priv fn term_restore_saved(tbl: u64) -> std.SigtermReraise needs { std.sys.ProcS
 /// `SIG_TBL_LOCK`. `execve` resets the caught handler back to `SIG_DFL` in spawned children while
 /// leaving inherited `SIG_IGN` intact.
 pub fn std.rt.run_sigterm_install() -> Option<std.rt.SavedSigaction> needs { std.sys.ProcSys } {
-    if std.os.target() is .Windows | .Wasm {
+    if std.os.target() is .Windows | .Wasm | .Horizon {
         let _ = run_sigterm_drain_unconsumed()
         return .None
     }
@@ -246,7 +246,7 @@ pub fn std.rt.run_sigterm_install() -> Option<std.rt.SavedSigaction> needs { std
 /// remains). Once both external and Linux batch owner counts hit `0`, restores the `0 -> 1` saved
 /// `SIGTERM` disposition if `blood_run_on_signal` is still installed and clears any late latch.
 pub fn std.rt.run_sigterm_restore(saved: Option<std.rt.SavedSigaction>) needs { std.sys.ProcSys } {
-    if std.os.target() is .Windows | .Wasm {
+    if std.os.target() is .Windows | .Wasm | .Horizon {
         let _ = run_sigterm_drain_unconsumed()
         return
     }

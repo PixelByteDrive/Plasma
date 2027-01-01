@@ -1,0 +1,9 @@
+namespace std.sys
+
+test "the 3DS console calls print nothing and return at once on a host" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.open_console()
+        std.sys.Stdio.wait_for_start()
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}

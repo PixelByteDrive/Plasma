@@ -1,0 +1,7 @@
+Migration {
+    to: "2027.1.1"
+    rules: [
+        .Note { symbol: "std.os.Os", message: "added the Horizon variant, the Nintendo 3DS; handle it in exhaustive matches", origin: .Blood }
+        .Note { symbol: "std.sys.Stdio", message: "on the 3DS a program shows text only after open_console() and closes when main returns; call wait_for_start() to keep the text up; both do nothing on other systems", origin: .Blood }
+    ]
+}

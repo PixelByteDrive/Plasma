@@ -1225,7 +1225,7 @@ test "mmap_ro_fd_at maps page-aligned offsets and rejects invalid bounds and des
         let raw_empty: (u64, u64) = std.rt.read_map_raw_at(0, 0u64, 0u64)?
         assert raw_empty.0 == 0u64 && raw_empty.1 == 0u64
 
-        if std.os.target_os() == 3u8 {
+        if std.os.target_os() >= 3u8 {
             assert fd_map_test_raw_err(0, 0u64, 4u64) == std.os.ENOSYS
             assert fd_map_test_raw_err(0, page, 4u64) == std.os.ENOSYS
             return

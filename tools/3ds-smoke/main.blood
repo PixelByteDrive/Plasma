@@ -4,6 +4,8 @@ namespace smoke3ds
 pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
     let name: str = "3"
     name.push("DS")
+    std.sys.Stdio.open_console()
     std.sys.Stdio.write_out("Hello from Blood on the $name\n")?
     std.sys.Stdio.write_out("Press START to exit\n")?
+    std.sys.Stdio.wait_for_start()
 }

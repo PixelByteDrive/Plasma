@@ -43,7 +43,7 @@ pub fn std.sys.env_knob(suffix: str) -> std.Option<str> needs { std.sys.Env } {
 /// `std/os.blood` so non-UTF-8 values do not trap at the FFI boundary).
 /// Not `shareable`: reading the process environment races a foreign `setenv`, so anything that
 /// reaches this service stays on one thread.
-@target(os = "linux", os = "macos", os = "wasm")
+@target(os = "linux", os = "macos", os = "wasm", os = "3ds")
 pub extern service std.sys.EnvSys {
     fn getenv(name: str) -> std.Option<str> = "getenv";
     fn getenv_cstr(name: std.ffi.CStr) -> std.Option<str> = "getenv";
@@ -148,7 +148,7 @@ pub layer std.sys.Env.Snapshot: std.sys.Env {
 priv fn sys_hostname() -> str fails { std.sys.IoError } {
     if std.os.target() is .Windows {
         win_hostname()?
-    } else if std.os.target() is .Wasm {
+    } else if std.os.target() is .Wasm | .Horizon {
         fail std.sys.io_of(std.os.ENOSYS, "")
     } else {
         let name: std.os.UtsName = std.os.UtsName { bytes: [0; 1536] };
@@ -196,6 +196,13 @@ pub shareable service std.sys.Stdio default std.sys.SystemStdio {
     fn eprintln(s: str);
     /// Whether descriptor `fd` (`0` stdin, `1` stdout, `2` stderr) refers to a terminal (`isatty(3)`).
     fn is_tty(fd: i32) -> bool;
+    /// Shows what the program prints on the Nintendo 3DS's top screen, clearing it. A 3DS program that
+    /// never calls this prints to nobody, except that one ending in a failure shows its last output
+    /// and waits for START. Does nothing on other systems, which have a console already.
+    fn open_console() {}
+    /// Waits for START on the 3DS, so that a program about to end leaves its output readable. Returns
+    /// early when the system asks the program to close, and at once on other systems.
+    fn wait_for_start() {}
     /// Reads once from standard input onto the end of `into`, appending at most `max_bytes` bytes
     /// even when `into` holds more spare capacity. When `max_bytes == 0`, returns `0` immediately
     /// without reserving capacity or issuing a read (pass `max_bytes > 0` to distinguish a zero cap
@@ -281,7 +288,7 @@ priv fn stdio_read_cap(into: std.bytes.Bytes, max_bytes: u64) -> u64 {
 }
 
 priv fn stdio_enter_blocking() -> std.rt.BlockToken {
-    if std.os.target() is .Wasm {
+    if std.os.target() is .Wasm | .Horizon {
         std.rt.block_token_none()
     } else {
         std.rt.enter_blocking(std.rt.BlockKind.Syscall)
@@ -380,9 +387,16 @@ priv fn write_stdio_no_sigpipe(
 }
 
 /// Terminal-query call `std.sys.SystemStdio.is_tty` makes (`isatty(3)`).
-@target(os = "linux", os = "macos", os = "wasm")
+@target(os = "linux", os = "macos", os = "wasm", os = "3ds")
 priv shareable extern service std.sys.StdioSys {
     fn isatty(fd: i32) -> i32 = "isatty";
+}
+
+/// The text console the 3DS runtime defines (`compiler/llvm/runtime/horizon.blood`).
+@target(os = "3ds")
+priv shareable extern service ConsoleSys {
+    fn open() = "__blood_3ds_console_open";
+    fn wait() = "__blood_3ds_console_wait";
 }
 
 /// The machine's standard streams: Win32 `ReadFile`/`WriteFile`/`GetConsoleMode` on Windows,
@@ -390,6 +404,12 @@ priv shareable extern service std.sys.StdioSys {
 /// bracket their host call with `std.rt.enter_blocking(.Syscall)` on non-WASM targets, skipping
 /// `is_tty` and zero-length calls.
 pub layer std.sys.SystemStdio: std.sys.Stdio {
+    fn open_console() {
+        if std.os.target() is .Horizon { provide { ConsoleSys } { ConsoleSys.open() } }
+    }
+    fn wait_for_start() {
+        if std.os.target() is .Horizon { provide { ConsoleSys } { ConsoleSys.wait() } }
+    }
     fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
         let tok = stdio_enter_blocking();
         defer std.rt.exit_blocking(tok);
@@ -600,7 +620,7 @@ pub fn std.sys.stdin_stat() -> std.Option<std.sys.Stat> needs { std.sys.Fs } {
 /// descriptor `1`. Returns `None` on WASM, when the active `std.sys.Fs` layer is not the native
 /// host filesystem (see [[std.sys.allows_native_watch]]), or when querying descriptor `1` fails.
 pub fn std.sys.stdout_stat() -> std.Option<std.sys.Stat> needs { std.sys.Fs } {
-    if std.os.target() is .Wasm || !std.sys.allows_native_watch() {
+    if std.os.target() is .Wasm | .Horizon || !std.sys.allows_native_watch() {
         return .None
     }
     provide { std.os.Libc } {
@@ -1166,7 +1186,7 @@ pub fn std.sys.Tty.prompt_no_echo(
 /// `GetConsoleMode`/`SetConsoleMode`/`GetConsoleScreenBufferInfo` on Windows.
 pub layer std.sys.Tty.Live: std.sys.Tty {
     fn winsize(fd: std.os.Fd) -> std.sys.Winsize fails { std.sys.IoError } {
-        if std.os.target() is .Wasm { fail std.sys.io_of(std.os.ENOSYS, "") }
+        if std.os.target() is .Wasm | .Horizon { fail std.sys.io_of(std.os.ENOSYS, "") }
         if fd.raw < 0i32 { fail std.sys.io_of(std.os.EBADF, "") }
         try {
             provide { std.os.Libc } { std.os.term_winsize(fd.raw)? }

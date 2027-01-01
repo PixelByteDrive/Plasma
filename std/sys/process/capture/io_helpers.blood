@@ -87,7 +87,7 @@ priv fn io_close_stdin(
 ) needs { std.sys.Process } {
     if std.os.target() is .Windows {
         winp_finalize_write_pipe(mut win.stdin_pipe)
-    } else if !(std.os.target() is .Wasm) {
+    } else if !(std.os.target() is .Wasm | .Horizon) {
         provide { std.os.Libc } {
             pipe_close_poller_quiet(mut poller)
             close_write(mut stdin)

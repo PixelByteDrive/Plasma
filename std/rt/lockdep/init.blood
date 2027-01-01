@@ -17,7 +17,7 @@ priv fn lockdep_parse_env(env: u64, mode: EnvCase) -> LockdepMode {
 /// Inspects the process environment when it is safe to walk on the current thread.
 @overflow(trap)
 priv fn lockdep_probe_env() -> LockdepEnvProbe {
-    if std.os.target() is .Wasm { return LockdepEnvProbe.Unavailable }
+    if std.os.target() is .Wasm | .Horizon { return LockdepEnvProbe.Unavailable }
     if is_apple_app() { return LockdepEnvProbe.Unavailable }
     if (tls_get(TLS_FLAGS) & (POOL_WORKER_BIT | BLK_WORKER_BIT)) != 0u64 {
         return LockdepEnvProbe.Unavailable
@@ -53,7 +53,7 @@ priv fn lockdep_capture_apple_app(state_at: u64, env: u64) -> bool {
 @cold
 @overflow(trap)
 priv fn lockdep_capture_env(env: u64) -> bool {
-    if std.os.target() is .Wasm { return false }
+    if std.os.target() is .Wasm | .Horizon { return false }
     if is_apple_app() { return lockdep_capture_apple_app(root_at(ROOT_LOCKDEP_STATE), env) }
     let env_case: EnvCase = if std.os.target_os() == 2u8 { EnvCase.WinKey } else { EnvCase.Exact };
     let mode: LockdepMode = lockdep_parse_env(env, env_case);
@@ -256,7 +256,7 @@ priv fn lockdep_release_slot_checked(g: u64, ts: u64, me: u64, check_tid: bool) 
 @c_fn("blood_rt_lockdep_tls_dtor")
 @overflow(wrap)
 priv fn lockdep_tls_dtor(val: u64) {
-    if std.os.target() is .Wasm || val <= LOCKDEP_TLS_OFF { return () }
+    if std.os.target() is .Wasm | .Horizon || val <= LOCKDEP_TLS_OFF { return () }
     if !lockdep_is_ready() { return () }
     let g: u64 = lockdep_load_graph_ptr();
     if g == 0u64
@@ -401,7 +401,7 @@ priv fn posix_pin_module(addr: u64) -> bool {
 @cold
 @overflow(trap)
 priv fn lockdep_pin_module() -> bool {
-    if std.os.target() is .Wasm { return false }
+    if std.os.target() is .Wasm | .Horizon { return false }
     if false { lockdep_tls_dtor(0u64) }
     if !(std.os.target() is .Windows | .Wasm) {
         let dtor: u64 = std.ffi.CFn.raw(provide { LockdepPosixSyms } { LockdepPosixSyms.dtor() })
@@ -498,7 +498,7 @@ priv fn lockdep_ensure_atfork_pinned() -> bool {
 @cold
 @overflow(trap)
 priv fn lockdep_init_tls_key(g: u64, pinned: bool) {
-    if std.os.target() is .Wasm || !pinned { return () }
+    if std.os.target() is .Wasm | .Horizon || !pinned { return () }
     if false { lockdep_tls_dtor(0u64) }
     if std.os.linux() {
         let dtor: std.ffi.CFn<u64> = provide { LockdepPosixSyms } { LockdepPosixSyms.dtor() };
@@ -582,7 +582,7 @@ priv fn lockdep_handle_map_failure(state_at: u64, mode: LockdepMode) {
 @cold
 @overflow(trap)
 priv fn lockdep_ensure_graph() -> u64 {
-    if std.os.target() is .Wasm { return 0u64 }
+    if std.os.target() is .Wasm | .Horizon { return 0u64 }
     if is_apple_app() { return 0u64 }
     let state_at: u64 = root_at(ROOT_LOCKDEP_STATE);
     loop (spins: u64 = 0u64) {

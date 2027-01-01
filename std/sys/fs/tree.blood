@@ -89,6 +89,41 @@ pub fn std.os.replace_preserves_mode(target_os: u8, durability: std.os.Durabilit
     replace_preserves_mode_os(os_from_tag(target_os), durability)
 }
 
+/// What stands at `path`, or `None` when `lstat` fails.
+priv fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.os.Libc } {
+    let st = std.sys.zero_stat()
+    if std.os.lstat_code(path, mut st) == 0 { .Some(mode_kind(std.sys.stat_mode(st))) } else { .None }
+}
+
+/// [[std.os.rename]] on the 3DS, whose own rename refuses an existing target. A file in the way is
+/// moved aside first and deleted last, so this is not atomic: a power cut between the two renames
+/// leaves the old bytes under a `.blood-tmp-` name and nothing at `to`.
+priv fn rename_horizon(from: str, to: str) needs { std.os.Libc } fails { std.os.Errno } {
+    let code = try { std.os.Libc.rename(from, to)?; 0i32 } catch { std.os.Errno { code } => code }
+    if code == 0 { return }
+    if !(kind_at(from) is .Some(.File) && kind_at(to) is .Some(.File)) { fail std.os.Errno { code } }
+    let flavor = std.path.host_flavor()
+    let target = std.path.OsPath.from_str(to)
+    let .Some(leaf) = target.file_name_in(flavor) else { fail std.os.Errno { code } }
+    let .Some(dir) = target.parent_in(flavor) else { fail std.os.Errno { code } }
+    let nonce = std.rt.temp_nonce_bytes(0, leaf)
+    let aside = std.os.temp_name_bytes_in(flavor, dir, leaf, 0, nonce).display_safe()
+    std.os.Libc.rename(to, aside)?
+    // FAT ignores case: when `from` went with `to`, they name one file, which now only needs `to`'s spelling.
+    if kind_at(from) is .None {
+        std.os.Libc.rename(aside, to)?
+        return
+    }
+    try { std.os.Libc.rename(from, to)?; () } catch {
+        std.os.Errno { code } => {
+            // Failing to put the old file back is the worse failure, so that one is reported.
+            std.os.Libc.rename(aside, to)?
+            fail std.os.Errno { code }
+        }
+    }
+    std.os.unlink_quiet(aside)
+}
+
 /// Writes `bytes` to staging descriptor `fd`, applies `keep_mode` when present, and flushes
 /// when `synced`. Returns `Some(errno)` on failure so the caller can close and unlink the temp.
 priv fn stage_fd_bytes(
@@ -167,7 +202,7 @@ priv fn lock_file_with(path: str, mode: std.os.FlockMode) -> std.os.Fd needs { s
             if kind is std.sys.FileKind.Dir { std.os.EISDIR } else { std.os.EINVAL }
         } else {
             try {
-                let blocks: bool = !(std.os.target() is .Wasm) && fs_flock_blocks(mode)
+                let blocks: bool = !(std.os.target() is .Wasm | .Horizon) && fs_flock_blocks(mode)
                 let tok: std.rt.BlockToken = if blocks {
                     std.rt.enter_blocking(std.rt.BlockKind.Syscall)
                 } else {
@@ -582,6 +617,29 @@ priv fn remove_tree_error_path_in(
     out.display_safe()
 }
 
+/// [[remove_all_tracking]] on the 3DS, by path: it has no directory descriptors, and no symlinks to
+/// be led astray by. The file system's path limit bounds the recursion.
+priv fn remove_all_horizon(path: str, mut failed_rel: Vec<Vec<u8>>) needs { std.os.Libc } fails { std.os.Errno } {
+    let st = std.sys.zero_stat()
+    let code = std.os.lstat_code(path, mut st)
+    if code == std.os.ENOENT { return }
+    if code != 0 { fail std.os.Errno { code } }
+    if !(mode_kind(std.sys.stat_mode(st)) is .Dir) {
+        std.os.unlink(path)?
+        return
+    }
+    let entries: Vec<std.sys.DirEntry> = []
+    let unnameable: Vec<Vec<u8>> = []
+    let listed = list_into_lossless(path, mut entries, mut unnameable)
+    if listed != 0 { fail std.os.Errno { code: listed } }
+    for e in entries {
+        failed_rel.push(std.slice.to_vec(e.name))
+        remove_all_horizon("$path/${e.name}", mut failed_rel)?
+        failed_rel.truncate(failed_rel.len() - 1)
+    }
+    std.os.rmdir(path)?
+}
+
 /// Shared body of [[std.os.remove_all]] and `std.sys.SystemFs.remove_tree`. Leaves `failed_rel`
 /// empty on success or root-level failure, and populated with the failing child's segments on a
 /// nested failure.
@@ -590,6 +648,11 @@ priv fn remove_all_tracking(
     mut failed_rel: Vec<Vec<u8>>,
 ) needs { std.os.Libc } fails { std.os.Errno } {
     let target = remove_tree_target(path)?
+    if std.os.target() is .Horizon {
+        if target.len() < path.len() && kind_at(target) is .Some(.File) { fail std.os.Errno { code: std.os.ENOTDIR } }
+        remove_all_horizon(target, mut failed_rel)?
+        return
+    }
     // POSIX permits removing an empty directory without permission to read its entries.
     if !std.os.windows() {
         let fast = try { std.os.rmdir_bytes(target)?; 0i32 } catch { std.os.Errno { code } => code }
@@ -1022,6 +1085,18 @@ pub fn std.os.exists_bytes(path: [u8]) -> bool needs { std.os.Libc } fails { std
 }
 
 priv fn remove_code_bytes(path: [u8]) -> i32 needs { std.os.Libc } {
+    // The 3DS's `unlink` does not say that `path` is a directory.
+    if std.os.target() is .Horizon {
+        let st = std.sys.zero_stat()
+        let code = std.os.lstat_bytes_code(path, mut st)
+        if code != 0 { return code }
+        return try {
+            if mode_kind(std.sys.stat_mode(st)) is .Dir { std.os.rmdir_bytes(path)? } else { std.os.unlink_bytes(path)? }
+            0
+        } catch {
+            std.os.Errno { code } => code
+        }
+    }
     let unlink_err: i32 = try {
         std.os.unlink_bytes(path)?
         0

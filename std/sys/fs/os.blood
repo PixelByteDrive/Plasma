@@ -9,16 +9,16 @@ namespace std;
 /// needn't grow with them. `getdents64` (Linux) and `getdirentries` (Darwin) pack many directory
 /// entries into one call, each answering how many bytes of `buf` it filled.
 pub shareable extern service std.sys.FsSys {
-    @target(os = "linux", os = "macos", os = "wasm") fn mkdir(path: str, mode: u32) -> i32 fails { std.os.Errno } = "mkdir";
-    @target(os = "linux", os = "macos", os = "wasm") fn rmdir(path: str) -> i32 fails { std.os.Errno } = "rmdir";
-    @target(os = "linux", os = "macos", os = "wasm") fn readlink(path: str, mut buf: [u8]) -> i64 fails { std.os.Errno } = "readlink";
-    @target(os = "linux", os = "macos", os = "wasm") fn getpid() -> i32 = "getpid";
-    @target(os = "linux", os = "macos", os = "wasm") fn lstat(path: str, mut st: std.sys.CStat) -> i32 fails { std.os.Errno } = "lstat";
+    @target(os = "linux", os = "macos", os = "wasm", os = "3ds") fn mkdir(path: str, mode: u32) -> i32 fails { std.os.Errno } = "mkdir";
+    @target(os = "linux", os = "macos", os = "wasm", os = "3ds") fn rmdir(path: str) -> i32 fails { std.os.Errno } = "rmdir";
+    @target(os = "linux", os = "macos", os = "wasm", os = "3ds") fn readlink(path: str, mut buf: [u8]) -> i64 fails { std.os.Errno } = "readlink";
+    @target(os = "linux", os = "macos", os = "wasm", os = "3ds") fn getpid() -> i32 = "getpid";
+    @target(os = "linux", os = "macos", os = "wasm", os = "3ds") fn lstat(path: str, mut st: std.sys.CStat) -> i32 fails { std.os.Errno } = "lstat";
     @target(os = "macos") fn getdirentries(fd: i32, mut buf: [u8], mut base: std.sys.DirSeek) -> i64 fails { std.os.Errno } = "__getdirentries64";
-    @target(os = "linux", os = "macos", os = "wasm") fn getcwd(mut buf: [u8]) -> u64 = "getcwd";
-    @target(os = "linux", os = "macos", os = "wasm") fn link(from: str, to: str) -> i32 fails { std.os.Errno } = "link";
-    @target(os = "linux", os = "macos", os = "wasm") fn ftruncate(fd: i32, len: i64) -> i32 fails { std.os.Errno } = "ftruncate";
-    @target(os = "linux", os = "macos", os = "wasm") fn fchmod(fd: i32, mode: u32) -> i32 fails { std.os.Errno } = "fchmod";
+    @target(os = "linux", os = "macos", os = "wasm", os = "3ds") fn getcwd(mut buf: [u8]) -> u64 = "getcwd";
+    @target(os = "linux", os = "macos", os = "wasm", os = "3ds") fn link(from: str, to: str) -> i32 fails { std.os.Errno } = "link";
+    @target(os = "linux", os = "macos", os = "wasm", os = "3ds") fn ftruncate(fd: i32, len: i64) -> i32 fails { std.os.Errno } = "ftruncate";
+    @target(os = "linux", os = "macos", os = "wasm", os = "3ds") fn fchmod(fd: i32, mode: u32) -> i32 fails { std.os.Errno } = "fchmod";
     /// Clones the file open as `src_fd` to the new path `dst`, under `dst_dirfd` (`AT_FDCWD` for
     /// a path): the clone shares the source's bytes copy-on-write and copies its mode. `dst` must
     /// not exist (`EEXIST`), and `src_fd` is left open. `0` on success.
@@ -62,12 +62,12 @@ priv shareable extern service PreallocateSys {
 pub const std.os.O_RDONLY: i32 = 0;
 pub const std.os.O_WRONLY: i32 = 1;
 pub const std.os.O_RDWR: i32 = 2;
-pub const std.os.O_NONBLOCK: i32 = if std.os.linux() { 2048 } else { 4 };
+pub const std.os.O_NONBLOCK: i32 = match std.os.target() { .Linux => 2048, .Horizon => 16384, _ => 4 };
 pub const std.os.O_APPEND: i32 = if std.os.linux() { 1024 } else { 8 };
 pub const std.os.O_CREAT: i32 = if std.os.linux() { 64 } else { 512 };
 pub const std.os.O_TRUNC: i32 = if std.os.linux() { 512 } else { 1024 };
 pub const std.os.O_EXCL: i32 = if std.os.linux() { 128 } else { 2048 };
-pub const std.os.O_CLOEXEC: i32 = if std.os.linux() { 524288 } else { 16777216 };
+pub const std.os.O_CLOEXEC: i32 = match std.os.target() { .Linux => 524288, .Horizon => 262144, _ => 16777216 };
 /// Darwin's `open` flag that takes `flock(LOCK_EX)` on the file as it opens it.
 pub const std.os.O_EXLOCK: i32 = 32;
 
@@ -110,7 +110,7 @@ pub const std.os.RENAME_EXCL: u32 = 4u32;
 pub fn std.os.current_pid() -> u32 {
     if std.os.target() is .Windows {
         provide { std.rt.WinKernelSys } { std.rt.WinKernelSys.get_current_process_id() }
-    } else if std.os.target() is .Wasm {
+    } else if std.os.target() is .Wasm | .Horizon {
         0u32
     } else {
         provide { std.sys.FsSys } { std.sys.FsSys.getpid() }.to_u32()
@@ -137,7 +137,9 @@ pub fn std.os.rmdir(path: str) needs { std.os.Libc } fails { std.os.Errno } {
 
 /// Sets POSIX permission bits `mode` on open descriptor `raw_fd` (or maps write bits to
 /// `FILE_ATTRIBUTE_READONLY` on Windows regular files, no-op on directories), retrying `EINTR`.
+/// Does nothing on the 3DS, whose SD card keeps no permission bits.
 pub fn std.os.fchmod(raw_fd: i32, mode: u32) needs { std.os.Libc } fails { std.os.Errno } {
+    if std.os.target() is .Horizon { return }
     if std.os.target() is .Windows {
         std.rt.win_fchmod(raw_fd, mode)?;
         return
@@ -391,6 +393,10 @@ pub fn std.os.rename(from: str, to: str) needs { std.os.Libc } fails { std.os.Er
         std.rt.win_rename(from, to)?;
         return
     };
+    if std.os.target() is .Horizon {
+        rename_horizon(from, to)?
+        return
+    }
     let _ = retry_eintr<i32>({ => try std.os.Libc.rename(from, to) })?
 }
 
@@ -406,7 +412,7 @@ pub fn std.os.exchange(from: str, to: str) needs { std.os.Libc } fails { std.os.
     if std.os.target() is .Windows {
         fail std.os.Errno { code: std.os.ENOTSUP }
     };
-    if std.os.target() is .Wasm {
+    if std.os.target() is .Wasm | .Horizon {
         fail std.os.Errno { code: std.os.ENOSYS }
     };
     if std.text.find_byte_in(from, 0u64, from.len, 0u8) < from.len
@@ -615,7 +621,7 @@ priv fn flock_u64_mut_slice_ptr(mut s: [u64]) -> u64 = @intrinsic("rt_slice_ptr"
 /// `F_OFD_GETLK`, `l_pid = 0`) over an 8-byte-aligned stack `struct flock` on Linux (`32`B)
 /// and Darwin (`24`B). Contention (`EACCES` or `EAGAIN`) always reports `EAGAIN`.
 priv fn posix_range_lock(raw: i32, start: u64, len: u64, kind: u8) needs { std.os.Libc } fails { std.os.Errno } {
-    if std.os.target() is .Windows | .Wasm {
+    if std.os.target() is .Windows | .Wasm | .Horizon {
         fail std.os.Errno { code: std.os.ENOSYS }
     };
     if start > std.sys.MAX_FILE_LEN || len == 0u64 || len > std.sys.MAX_FILE_LEN - start {
@@ -668,7 +674,7 @@ pub fn std.os.flock(fd: std.os.Fd, mode: std.os.FlockMode) needs { std.os.Libc }
         std.rt.win_flock(fd.borrow().raw_fd(), mode)?;
         return
     };
-    if std.os.target() is .Wasm {
+    if std.os.target() is .Wasm | .Horizon {
         fail std.os.Errno { code: std.os.ENOSYS }
     };
     let raw: i32 = fd.borrow().raw_fd();
@@ -836,6 +842,10 @@ priv fn fcntl_or_fsync(raw: i32, cmd: i32) needs { std.os.Libc } fails { std.os.
         std.rt.win_sync(raw)?;
         return
     };
+    if std.os.target() is .Horizon {
+        fsync_retry(raw)?
+        return
+    }
     let code: i32 = try {
         let _ = fcntl_retry(raw, cmd, 0)?;
         0
@@ -901,9 +911,10 @@ priv fn sync_dir_fd_and_close(move fd: std.os.Fd) needs { std.os.Libc } fails { 
 
 /// Flushes directory `dir` (`""` is the working directory), so an entry a `rename` changed in it
 /// survives a crash. A file system that can't sync a directory (`EINVAL`, `ENOTSUP`) counts as
-/// done; Windows directories need no explicit directory flush (NTFS journals metadata).
+/// done; Windows directories need no explicit directory flush (NTFS journals metadata), and the
+/// 3DS has no call for one.
 pub fn std.os.sync_dir(dir: str) needs { std.os.Libc } fails { std.os.Errno } {
-    if std.os.target() is .Windows {
+    if std.os.target() is .Windows | .Horizon {
         if std.text.find_byte_in(dir, 0u64, dir.len, 0u8) < dir.len {
             fail std.os.Errno { code: std.os.EINVAL }
         };
@@ -985,7 +996,7 @@ pub fn std.os.read_file_bytes(path: [u8], mut into: std.bytes.Bytes) needs { std
 
 /// Flushes directory at raw OS-byte `dir` (`b""` is the working directory `b"."`).
 pub fn std.os.sync_dir_bytes(dir: [u8]) needs { std.os.Libc } fails { std.os.Errno } {
-    if std.os.target() is .Windows {
+    if std.os.target() is .Windows | .Horizon {
         if std.bytes.find_byte(dir, 0u64, dir.len, 0u8) < dir.len {
             fail std.os.Errno { code: std.os.EINVAL }
         };
@@ -1045,7 +1056,7 @@ priv fn fs_mmap_shm_ro_fd(fd: std.os.Fd) -> std.SharedReadMap needs { std.os.Lib
 /// view table is full (the pages are unmapped first); or the host error. An
 /// empty read-write file maps as the empty map.
 pub fn std.sys.mmap_shm_rw_fd(fd: std.os.Fd) -> std.SharedReadWriteMap needs { std.sys.Fs } fails { std.sys.IoError } {
-    if std.os.target() is .Windows | .Wasm { fail std.sys.io_of(std.os.ENOSYS, "") };
+    if std.os.target() is .Windows | .Wasm | .Horizon { fail std.sys.io_of(std.os.ENOSYS, "") };
     let native: std.sys.NativeFileFd = match std.sys.Fs.native_fd(fd) {
         Option.Some(value) => value,
         Option.None => fail std.sys.io_of(std.os.ENOSYS, ""),
