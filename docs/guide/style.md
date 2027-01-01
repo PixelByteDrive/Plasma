@@ -69,7 +69,7 @@ file.
 Pass the builder first in a helper or use it as the method receiver. Put options
 next and the callback last:
 
-```blood
+```text
 ui.kit.card_toned(mut v, "account", .Elevated, theme) { v =>
     ui.kit.section_heading(mut v, "title", "Account", theme)
     v.text("name", name, ui.StyleId.none())

@@ -238,7 +238,7 @@ priv fn lsp_last_segment(name: str) -> str {
 /// Resolves a written type/nominal path `name` in `(rel, item_ns)`, including `E.Variant`
 /// variant types/patterns pointing to their owning `enum`.
 priv fn lsp_type_resolver_resolve(r: LspTypeResolver, origin: LspNavOrigin, item_ns: str, name: str) -> Option<u64> {
-    if blood.find.is_builtin_type_name(name) { return .None }
+    if blood.primitive_type(name) is .Some { return .None }
     if lsp_type_resolver_lookup_direct(r, origin, item_ns, name) is .Some(di) {
         return .Some(di)
     }
@@ -644,6 +644,16 @@ priv fn lsp_nav_walk_pat(
                 }
             } else if emit_heads {
                 lsp_nav_emit_pat_path(mut ctx, item_ns, path, pat.span)
+            }
+        }
+        .Typed { name, path, ty_span } => {
+            if bind_locals && name is .Some(n) {
+                let sp = lsp_nav_head_span(ctx.raw.view_of(), pat.span)
+                    ?? blood.lsp.ByteSpan.new(pat.span.lo.to_u64(), pat.span.hi.to_u64())
+                lsp_nav_bind_local(mut ctx, n, sp)
+            }
+            if emit_heads {
+                lsp_nav_emit_pat_path(mut ctx, item_ns, path, ty_span)
             }
         }
         .Variant { path, fields, .. } => {

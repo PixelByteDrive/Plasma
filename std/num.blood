@@ -293,7 +293,7 @@ priv fn hash_short1_3(b0: u8, b_mid: u8, b_last: u8, n: u64) -> u64 {
 /// without spilling callee-saved registers. Callers pass `s.len > 16`; reading `s.len` with an
 /// `n < 16` guard (returning `0`) keeps all four `load_u64_le` calls proved in-bounds without
 /// trusting a caller-supplied length.
-@cold
+@inline(never)
 @overflow(wrap)
 priv fn hash_bytes_long(s: str) -> u64 {
     let n: u64 = s.len
@@ -481,12 +481,9 @@ impl Ord for f32 {
 /// As for `f32`: Ord and Eq differ only at NaN.
 impl Ord for f64 {
     @inline(always) fn cmp(a: Self, b: Self) -> Ordering {
-        if a < b {
-            Ordering.Less
-        } else if a > b {
-            Ordering.Greater
-        } else if a == b {
-            Ordering.Equal
+        // Check for NaN once up front so the ordered path lowers without data-dependent branches.
+        if a == a && b == b {
+            if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal }
         } else if a != a {
             if b != b { Ordering.Equal } else { Ordering.Greater }
         } else {

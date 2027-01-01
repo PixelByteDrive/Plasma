@@ -282,7 +282,7 @@ test "read_def_content_form_span enforces budget and depth and closes frames on 
     // Empty byte vector charges 1 for the frame and 1 for the empty list.
     let empty: [u8; 1] = [0]
     let r_empty = bind.reader_with_budget(0, 2, 0)
-    assert (try read_def_content_form_span(empty, mut r_empty)).is_ok()
+    assert (try read_def_content_form_span(empty, mut r_empty)) is .Ok((1, 1))
     assert r_empty.at == 1
     assert r_empty.depth == 0
     assert bind.remaining_budget(r_empty) == 0
@@ -291,7 +291,7 @@ test "read_def_content_form_span enforces budget and depth and closes frames on 
     let three: [u8; 5] = [3, 10, 20, 30, 99]
     let r_three = bind.reader_with_budget(0, 4, 0)
     r_three.depth = 199
-    assert (try read_def_content_form_span(three, mut r_three)).is_ok()
+    assert (try read_def_content_form_span(three, mut r_three)) is .Ok((1, 4))
     assert r_three.at == 4
     assert r_three.depth == 199
     assert bind.remaining_budget(r_three) == 0
@@ -323,6 +323,88 @@ test "read_def_content_form_span enforces budget and depth and closes frames on 
         assert r.depth == depth
         assert bind.remaining_budget(r) == want_budget
     }
+}
+
+test "unpack_slot_vec matches Vec<DefId> word-scaled budget and closes frames on failure" {
+    // Empty slot list charges 1 for the frame and 1 for the empty list.
+    let empty: [u8; 1] = [0]
+    let r_empty = bind.reader_with_budget(0, 2, 0)
+    let out_empty: Vec<blood_core.DefId> = []
+    assert (try unpack_slot_vec(empty, mut r_empty, mut out_empty)).is_ok()
+    assert out_empty.len() == 0
+    assert r_empty.at == 1
+    assert r_empty.depth == 0
+    assert bind.remaining_budget(r_empty) == 0
+
+    // Non-empty slot list matches derived Vec<DefId> budget (1 frame + 2 words per 16B DefId plus
+    // element decode) and stops before trailing bytes.
+    let want: Vec<blood_core.DefId> = [
+        blood_core.DefId { hi: 1, lo: 2 },
+        blood_core.DefId { hi: 300, lo: 400 },
+    ]
+    let wire = blood_core.packed(want)
+    let r_ref = bind.reader_with_budget(0, 1000, 0)
+    let ref_ids: Vec<blood_core.DefId> = bind.Pack.unpack(wire.view_of(), mut r_ref)?
+    assert ref_ids == want
+    let used = 1000 - bind.remaining_budget(r_ref)
+    let wire_trail = wire.clone()
+    wire_trail.push(99)
+    let r_ok = bind.reader_with_budget(0, used, 0)
+    r_ok.depth = 198
+    let out_ok: Vec<blood_core.DefId> = []
+    assert (try unpack_slot_vec(wire_trail.view_of(), mut r_ok, mut out_ok)).is_ok()
+    assert out_ok == want
+    assert r_ok.at == wire.len()
+    assert r_ok.depth == 198
+    assert bind.remaining_budget(r_ok) == 0
+
+    // One unit short of the derived Vec<DefId> budget fails and leaves the frame closed.
+    let r_short = bind.reader_with_budget(0, used - 1, 0)
+    r_short.depth = 2
+    let out_short: Vec<blood_core.DefId> = []
+    assert (try unpack_slot_vec(wire.view_of(), mut r_short, mut out_short)) is .Err(_)
+    assert r_short.depth == 2
+
+    // Failure cases: (wire, start_depth, budget, want_err_at, want_remaining_budget).
+    let failures: Vec<(Vec<u8>, u64, u64, u64, u64)> = [
+        // Cannot pay frame entry.
+        ([0], 3, 0, 0, 0),
+        // Pays frame entry (1), then short by 1 for the empty-list charge.
+        ([0], 3, 1, 1, 0),
+        // Word-scaled header charge: 3 DefIds need 1 + 3*2 = 7; budget 6 fails at the header
+        // (would have passed a raw count charge of 1 + 3 = 4).
+        ([3, 0, 0, 0, 0, 0, 0], 2, 6, 1, 5),
+        // At the nesting limit (200), frame entry is refused without charging budget.
+        ([0], 200, 10, 0, 10),
+        // Missing and non-canonical length varints leave the frame closed.
+        ([], 5, 10, 0, 9),
+        ([0x80, 0x00], 5, 10, 0, 9),
+        // Forged 32-bit and 1<<63 counts fail without overflowing count * 2.
+        ([0xff, 0xff, 0xff, 0xff, 0x0f], 1, 100, 5, 99),
+        ([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01], 1, 100, 10, 99),
+        // Truncated payload pays 1 + 2*2 = 5, fails at slice length, and closes the frame.
+        ([2, 1], 4, 10, 2, 5),
+    ]
+    for (bad, depth, budget, want_at, want_budget) in failures {
+        let r = bind.reader_with_budget(0, budget, 0)
+        r.depth = depth
+        let out: Vec<blood_core.DefId> = []
+        let .Err(std.Malformed { at }) =
+            try unpack_slot_vec(bad.view_of(), mut r, mut out) else { assert false; return }
+        assert at == want_at
+        assert r.depth == depth
+        assert bind.remaining_budget(r) == want_budget
+        assert out.len() == 0
+    }
+
+    // Truncation mid-DefId (1 byte left for 2-field DefId) fails and closes the frame.
+    let mid: [u8; 2] = [1, 0]
+    let r_mid = bind.reader_with_budget(0, 100, 0)
+    r_mid.depth = 6
+    let out_mid: Vec<blood_core.DefId> = []
+    assert (try unpack_slot_vec(mid, mut r_mid, mut out_mid)) is .Err(_)
+    assert r_mid.depth == 6
+    assert out_mid.len() == 0
 }
 
 /// Seed a closed `n`-member peer ring where member `i` reads `(i + 1) % n` on `facet`.
@@ -576,6 +658,85 @@ test "reach_base_slots batch-admits cold forms in one objects open and checks fe
             }
             assert stale_res is .Err(_)
             assert b2_cnt_read("/b2-obj-opens")? == 0u64
+        }
+    }
+}
+
+test "reach_output_edges and reach_cached_product read SlotRefs without opening TypedCore" {
+    let d1 = blood_core.DefId { hi: IMAGE_WRITER, lo: 11 }
+    let d2 = blood_core.DefId { hi: IMAGE_WRITER, lo: 22 }
+    let slots: Vec<Option<blood.ingest.Lineage>> = [.Some(as_lineage(d1)), .None, .Some(as_lineage(d2))]
+    let edges: Vec<(blood_core.DefId, CachedReachKind)> = []
+    // Invalid TypedCore bytes must be ignored, proving reach_output_edges never unpacks TypedCore.
+    reach_output_edges(blood_core.Output { facet: .TypedCore, answer: .Ready([]) }, mut edges)?
+    reach_output_edges(blood_core.Output { facet: .SlotRefs, answer: .Rejected([]) }, mut edges)?
+    assert edges.len() == 0
+    reach_output_edges(blood_core.Output { facet: .SlotRefs, answer: .Ready(blood_core.packed(slots)) }, mut edges)?
+    assert edges.len() == 2
+    assert edges[0].0 == d1 && edges[0].1 is .Transitive
+    assert edges[1].0 == d2 && edges[1].1 is .Transitive
+    let bad: Vec<(blood_core.DefId, CachedReachKind)> = []
+    assert (try reach_output_edges(blood_core.Output { facet: .SlotRefs, answer: .Ready([]) }, mut bad)).ok() is .None
+
+    provide { std.sim.SimDisk } {
+        provide { std.sys.SimFs, std.sys.Process.Test } {
+            lf_setup()?
+            let src = "struct Holder { x: u64 }\nfn leaf(x: u64) -> u64 { x + 1 }\nfn caller(h: Holder) -> u64 { leaf(h.x) }\n"
+            let owner = real_owner(src)?
+            let entries = owner.admit_catalog()?
+            let id_holder = lf_find_id(entries.view_of(), "Holder")?
+            let id_leaf = lf_find_id(entries.view_of(), "leaf")?
+            let id_caller = lf_find_id(entries.view_of(), "caller")?
+            let holder_check = member_product(id_holder, .Check)
+            let leaf_check = member_product(id_leaf, .Check)
+            let caller_check = member_product(id_caller, .Check)
+            let req = cutoff_request()
+            req.scope = .Roots([holder_check, leaf_check, caller_check])
+            req.index = .Selection
+            req.copy_answers = false
+            let cold = QuerySession.check(move owner, req)?
+            assert cold.is_clean()
+            cold.close()
+
+            let warm = real_check(src, req)?
+            defer warm.close()
+            assert warm.is_clean() && warm.result.stats.seal_hit
+            assert warm.ledger().work.blobs_read == 0 && warm.ledger().work.answer_blocks == 0
+            let seal = ReachSeal {
+                pin: warm.result.evaluated,
+                domains: warm.reader.wave.domains,
+                ceiling: 0u32,
+                prefix: ReachPrefix {},
+                lifted: false,
+                scope: .Workspace,
+            }
+
+            let .Some((at, i)) = read_memo_slot(mut warm.reader.cache, seal.probe(caller_check))? else { fail NotFound {} }
+            let memo_outs = warm.reader.cache.rows[at].memos[i].outputs.clone()
+            assert memo_outs.len() == 3
+            let core_block = memo_outs[0].blob.block
+            let slots_block = memo_outs[1].blob.block
+            assert core_block != 0u32 && slots_block != 0u32 && core_block != slots_block
+
+            // Header-only declarations omit SlotRefs, so reach_cached_product reads zero answer blobs.
+            let (holder_ev, _) = reach_cached_product(mut warm.reader.cache, seal, holder_check, .Project)?
+            assert holder_ev.evidence.len() == 0
+            assert warm.ledger().work.blobs_read == 0 && warm.ledger().work.answer_blocks == 0
+
+            // Checked bodies open only the SlotRefs Link block and leave TypedCore untouched.
+            let (caller_ev, _) = reach_cached_product(mut warm.reader.cache, seal, caller_check, .Reader)?
+            assert warm.ledger().work.blobs_read == 1 && warm.ledger().work.answer_blocks == 1
+            assert warm.reader.cache.blocks.contains(slots_block)
+            assert !warm.reader.cache.blocks.contains(core_block)
+            assert !warm.reader.cache.objects.contains(output_key(caller_check, .SlotRefs))
+            let saw_holder = false
+            let saw_leaf = false
+            for (dep, kind) in caller_ev.evidence {
+                assert kind is .Transitive
+                if dep == id_holder { saw_holder = true }
+                if dep == id_leaf { saw_leaf = true }
+            }
+            assert saw_holder && saw_leaf
         }
     }
 }

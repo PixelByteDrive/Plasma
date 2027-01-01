@@ -12,7 +12,9 @@ namespace verify
 /// Agreement returns `Proof.Sampled`; divergence returns `Proof.Violated` with
 /// `FailureKind.DiffDiverge`, `op == "compare"`, a compare-protocol tape witness, and
 /// `RenderedInput.Diff { input, fast, oracle }` captured from the accepted failing run without
-/// re-running `gen`, `fast`, or `full`. Replay/regress/vacuity semantics match `verify.check`.
+/// re-running `gen`, `fast`, or `full`. Replay/regress/vacuity semantics match `verify.check`;
+/// `std.tasks.fiber_seed(trial_seed)` runs once per trial before `gen` (not between `gen`, `fast`,
+/// and `full`).
 pub fn check_compare<I: std.Show, O: std.Eq + std.Show>(
     options: TrialOptions,
     gen: |mut std.Tape| -> I from {},
@@ -67,8 +69,8 @@ pub fn check_compare<I: std.Show, O: std.Eq + std.Show>(
             let detail: str = "compare: ${prefix}diverged on ${label}: input ${input}: fast ${a}, oracle ${b} (${draws_len} draws)${tail}"
             let id: FailureId = FailureId.in_suite(rp_suite, "compare", FailureKind.DiffDiverge)
             let rendered: RenderedInput = RenderedInput.Diff { input, fast: a, oracle: b }
-            let witness: TapeWitness = pbt_replay_witness(
-                index, rp_seed, move draws, move token, .Some(rendered), TapeProtocol.Compare,
+            let witness: TapeWitness = make_replay_tape_witness(
+                index, rp_seed, move draws, move token, .None, .Some(rendered), .Compare,
             )
             Proof.Violated { id, detail, witness: Witness.Tape { witness }, secondary: [] }
         },
