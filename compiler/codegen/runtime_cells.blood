@@ -2,7 +2,8 @@
 namespace compiler;
 
 /// The zeroed runtime singletons: `@lang("rt_root")`'s process-wide block, `@lang("rt_tls")`'s
-/// per-thread block, and the per-thread byte whose address is `current_tid()`.
+/// per-thread block, and the per-thread byte whose address is `current_tid()` (unique only among
+/// live threads; the OS may recycle the address after thread exit).
 @derive(Copy)
 pub enum RtSingleton { Root, Tls, Tid }
 
@@ -45,5 +46,5 @@ pub fn is_sentinel_struct_row(m: BirModule, row: u32, field_name: str) -> bool {
     let fs = m.structs[r].fields
     if fs.len() != 1 || fs[0].name != field_name { return false }
     let fty = fs[0].ty.to_u64()
-    fty < m.types.len() && m.types[fty] is .Scalar(.U64)
+    fty < m.types.len() && node_has_scalar(m.types[fty], .U64)
 }

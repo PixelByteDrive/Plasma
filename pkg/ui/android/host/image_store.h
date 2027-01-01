@@ -4,14 +4,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../ui_host_abi.h"
+
 // The activity owns the pixels, not the swapchain. Only its event thread accesses
 // this table. Bound both the number of IDs and the packed copy per frame slot.
-#define ANDROID_IMAGE_SLOTS 1024u
+#define ANDROID_IMAGE_SLOTS UI_MAX_IMAGES
 #define ANDROID_IMAGE_BYTES (16u * 1024u * 1024u)
 
 typedef struct AndroidImage {
     uint8_t *rgba;
     uint32_t width, height;
+    uint64_t generation;
 } AndroidImage;
 
 typedef struct AndroidImages {
@@ -35,14 +38,14 @@ static inline uint32_t android_image_put(AndroidImages *images, uint64_t id,
     } else if (!images->slots[id - 1].rgba) return 0;
     AndroidImage *slot = &images->slots[id - 1];
     uint32_t other = images->bytes - android_image_bytes(*slot);
-    if (len > ANDROID_IMAGE_BYTES - other) return 0;
+    if (len > ANDROID_IMAGE_BYTES - other || images->generation == UINT64_MAX) return 0;
     uint8_t *copy = malloc(len);
     if (!copy) return 0;
     memcpy(copy, rgba, len);
     free(slot->rgba);
-    *slot = (AndroidImage){ copy, (uint32_t)w, (uint32_t)h };
+    uint64_t generation = ++images->generation;
+    *slot = (AndroidImage){ copy, (uint32_t)w, (uint32_t)h, generation };
     images->bytes = other + (uint32_t)len;
-    images->generation++;
     return (uint32_t)id;
 }
 
@@ -53,6 +56,6 @@ static inline uint64_t android_image_release(AndroidImages *images, uint64_t id)
     images->bytes -= android_image_bytes(*slot);
     free(slot->rgba);
     *slot = (AndroidImage){0};
-    images->generation++;
+    if (images->generation < UINT64_MAX) images->generation++;
     return 1;
 }
