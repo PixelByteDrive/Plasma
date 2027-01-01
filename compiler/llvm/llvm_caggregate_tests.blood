@@ -1,8 +1,8 @@
-/// C records across a call on all four C ABIs: AAPCS64 HFA/HVA, word,
+/// C records across a call on every C ABI: AAPCS64 HFA/HVA, word,
 /// pair, `i128` and caller-copy classes; SysV64 eightbytes and `byval`; Win64's 1/2/4/8-byte GPRs
 /// against its caller copy; wasm32's unwrapped single leaf against its `byval`; call scratch slots
 /// named by their instruction; a live round trip that links the declarations Blood writes against a
-/// C oracle; and the memory boundary clang itself prints for the same records on all seven triples.
+/// C oracle; and the memory boundary clang itself prints for the same records on every native triple.
 namespace compiler
 
 /// Types 0..5 are u8, u16, u32, u64, f32, f64; 6 is `simd<f32, 4>`.
@@ -78,7 +78,7 @@ priv fn ca_class(m: BirModule, abi: CAbi, def: u32, ptr: PtrWidth) -> str {
     let memo: EmitMemo = emit_memo_at(m, ptr)
     try {
         let a = c_aggregate_abi_with(m, mut memo, abi, def, AapcsHfa.Allow, AapcsAlign.Declared)?
-        let pass = match a.pass { CPass.Hfa => "hfa", CPass.Word => "word", CPass.Pair => "pair", CPass.Wide => "wide", CPass.Eightbytes => "eightbytes", CPass.Scalar => "scalar", CPass.Memory => "memory", CPass.ByVal => "byval", CPass.ZeroSized => "zero" }
+        let pass = match a.pass { CPass.Hfa => "hfa", CPass.Word => "word", CPass.Pair => "pair", CPass.Words => "words", CPass.Wide => "wide", CPass.Eightbytes => "eightbytes", CPass.Scalar => "scalar", CPass.Memory => "memory", CPass.ByVal => "byval", CPass.ZeroSized => "zero" }
         "$pass ${a.ty} | ${a.ret} | ${a.arg}"
     } catch { BodyGap { reason } => reason }
 }
@@ -411,16 +411,19 @@ int check_${s.name}(int lead, ${s.name} v, int tag, double f) { return lead + ta
 priv fn ca_boundary(m: BirModule, abi: CAbi, shapes: Vec<CaShape>) -> str fails { BodyGap } {
     let out: str = ""
     for s in shapes {
+        // The 3DS has no vector unit, so 32-bit ARM refuses a vector record.
+        if abi is CAbi.Aapcs32Hf && s.name == "Hva2" { continue }
         let memo: EmitMemo = emit_memo_at(m, c_abi_ptr(abi))
         let a = c_aggregate_abi_with(m, mut memo, abi, s.def, AapcsHfa.Allow, AapcsAlign.Declared)?
-        let ret: str = if c_in_memory(a) { "mem" } else { "reg" }
+        let result = if abi is CAbi.Aapcs32Hf { c_aggregate(m, mut memo, LlvmTarget.Armv6kHorizon, s.def)? } else { a.clone() }
+        let ret: str = if c_in_memory(result) { "mem" } else { "reg" }
         let arg: str = if a.pass is CPass.ByVal { "byval" } else if c_in_memory(a) { "ptr" } else { "reg" }
         out.push("${s.name} $ret $arg\n")
     }
     out
 }
 
-test "clang's own IR agrees with all three ABIs on which records take memory and which take a byval copy" {
+test "clang's own IR agrees with every native ABI on which records take memory and which take a byval copy" {
     let m = ca_module()
     let shapes = ca_shapes(mut m)
     let c = ca_probe_c(shapes)
@@ -428,6 +431,7 @@ test "clang's own IR agrees with all three ABIs on which records take memory and
         CaProbe { triple: "aarch64-linux-gnu", abi: CAbi.Aapcs64 }, CaProbe { triple: "aarch64-apple-darwin", abi: CAbi.Aapcs64 },
         CaProbe { triple: "aarch64-pc-windows-msvc", abi: CAbi.Aapcs64 }, CaProbe { triple: "x86_64-linux-gnu", abi: CAbi.SysV64 },
         CaProbe { triple: "x86_64-apple-darwin", abi: CAbi.SysV64 }, CaProbe { triple: "x86_64-pc-windows-msvc", abi: CAbi.Win64 },
+        CaProbe { triple: "armv6k-none-eabihf", abi: CAbi.Aapcs32Hf },
     ]
     let cc = provide { std.os.Libc } { ir_judge_cc() }
     assert cc != ""
@@ -1217,4 +1221,27 @@ test "SysV64 SSEUP vector unions, union IR representative and half-pair widening
         assert sout.stdout.contains("i32 @f_ui(i32")
         std.os.remove_all(dir)?
     }
+}
+
+test "AAPCS32 hard-float passes small records in words and returns anything past one word through memory" {
+    let m = ca_module()
+    let shapes = ca_shapes(mut m)
+    let arm = CAbi.Aapcs32Hf
+    assert c_abi(LlvmTarget.Armv6kHorizon) is CAbi.Aapcs32Hf
+    assert ca_class(m, arm, ca_def(shapes, "S1"), PtrWidth.B32) == "words [1 x i32] | [1 x i32] | [1 x i32]"
+    assert ca_class(m, arm, ca_def(shapes, "S12"), PtrWidth.B32) == "words [3 x i32] | [3 x i32] | [3 x i32]"
+    assert ca_class(m, arm, ca_def(shapes, "Big24"), PtrWidth.B32) == "words [3 x i64] | [3 x i64] | [3 x i64]"
+    assert ca_class(m, arm, ca_def(shapes, "F2"), PtrWidth.B32) == "hfa [2 x float] | [2 x float] | [2 x float]"
+    assert ca_class(m, arm, ca_def(shapes, "Hfa3"), PtrWidth.B32) == "hfa [3 x double] | [3 x double] | [3 x double]"
+    // The record's own `@align` does not make its words 8-byte; a member's does.
+    assert ca_class(m, arm, ca_def(shapes, "Aligned16F"), PtrWidth.B32) == "words [4 x i32] | [4 x i32] | [4 x i32]"
+    assert ca_class(m, arm, ca_def(shapes, "Small"), PtrWidth.B32) == "words [2 x i32] | [2 x i32] | [2 x i32]"
+    assert ca_class(m, arm, ca_def(shapes, "ByteA8"), PtrWidth.B32) == "words [2 x i64] | [2 x i64] | [2 x i64]"
+    let memo = emit_memo_at(m, PtrWidth.B32)
+    let t = LlvmTarget.Armv6kHorizon
+    assert c_aggregate(m, mut memo, t, ca_def(shapes, "S1"))?.ret == "i8"
+    assert c_aggregate(m, mut memo, t, ca_def(shapes, "S4"))?.ret == "i32"
+    assert c_aggregate(m, mut memo, t, ca_def(shapes, "S8"))?.pass is CPass.Memory
+    assert c_aggregate(m, mut memo, t, ca_def(shapes, "QuadF32"))?.ret == "[4 x float]"
+    assert c_aggregate_param(m, mut memo, t, ca_def(shapes, "QuadF32"), c_variadic_hfa(t))?.ty == "[4 x i32]"
 }

@@ -143,6 +143,7 @@ priv fn cc_identity_for_target(cc: CcIdentity, target: blood.drive_core.Target) 
 /// [[cc_identity_for_target]]).
 priv fn cc_flag_is_target_bound(f: str) -> bool {
     for wf in TARGET_NATIVE_FORWARD_FLAGS { if f == wf { return true } }
+    for hf in HORIZON_ABI_FLAGS { if f == hf { return true } }
     native_is_cpu_flag(f) || native_is_wasm_feature_flag(f)
         || f.starts_with("-isysroot") || f == "--sysroot" || f.starts_with("--sysroot=")
         || f == "-target" || f == "--target" || f.starts_with("--target=")
@@ -150,7 +151,6 @@ priv fn cc_flag_is_target_bound(f: str) -> bool {
         || f == "-darwin-target-variant" || f == "-darwin-target-variant-triple"
         || f.starts_with("-Xarch_")
         || f == "-fPIC"
-        || f == "-mfloat-abi=hard" || f == "-mtp=soft"
 }
 
 /// The flags `p`'s OS and object format require of every `.ll` and C compile, in argv order:
@@ -163,13 +163,10 @@ priv fn target_forward_flags(p: compiler.TargetProfile) -> Vec<str> {
     for f in REPRO_COMP_DIR_FLAGS { out.push(f.clone()) }
     if p.is_coff() { out.push(COFF_ZERO_TIMESTAMP_FLAG.clone()) }
     if p.os is .Horizon {
-        for f in HORIZON_FORWARD_FLAGS { out.push(f.clone()) }
+        for f in HORIZON_ABI_FLAGS { out.push(f.clone()) }
     }
     out
 }
-
-/// devkitPro's ABI flags, and a section per function and global so the link can drop unused ones.
-priv const HORIZON_FORWARD_FLAGS: [str; 4] = ["-mfloat-abi=hard", "-mtp=soft", "-ffunction-sections", "-fdata-sections"]
 
 /// Baseline WebAssembly target features pinned explicitly so older distro toolchains never drift.
 priv const WASM_BASE_FEATURE_FLAGS: [str; 4] = ["-mbulk-memory", "-mmutable-globals", "-msign-ext", "-mnontrapping-fptoint"]

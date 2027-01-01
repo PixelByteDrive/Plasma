@@ -1,0 +1,192 @@
+/// C structs by value on the 3DS, both ways: Blood calls C, and C calls Blood, with each shape the
+/// 32-bit ARM ABI treats differently. Every function adds its two records field by field, and
+/// returns zeros when an argument beside them did not arrive. Run it on a 3DS or in an emulator.
+namespace abi3ds
+
+@repr(C)
+@derive(Copy)
+pub struct B1 { a: u8 }
+
+@repr(C)
+@derive(Copy)
+pub struct B3 { a: u8, b: u8, c: u8 }
+
+@repr(C)
+@derive(Copy)
+pub struct Touch { x: u16, y: u16 }
+
+@repr(C)
+@derive(Copy)
+pub struct Mixed { a: i32, b: f32 }
+
+@repr(C)
+@derive(Copy)
+pub struct W3 { a: u32, b: u32, c: u32 }
+
+@repr(C)
+@derive(Copy)
+pub struct Wide { a: u64, b: u32 }
+
+@repr(C)
+@derive(Copy)
+pub struct Odd17 { a: [u8; 17] }
+
+@repr(C)
+@derive(Copy)
+pub struct W16 { a: [u32; 16] }
+
+@repr(C)
+@derive(Copy)
+pub struct W17 { a: [u32; 17] }
+
+@repr(C)
+@derive(Copy)
+pub struct V1 { x: f32 }
+
+@repr(C)
+@derive(Copy)
+pub struct V4 { x: f32, y: f32, z: f32, w: f32 }
+
+@repr(C)
+@derive(Copy)
+pub struct V5 { v: [f32; 5] }
+
+@repr(C)
+@derive(Copy)
+pub struct D2 { x: f64, y: f64 }
+
+@repr(C)
+@derive(Copy)
+pub struct Tagged { k: u8, n: u8 }
+
+/// The C half, in `shapes.c`.
+pub extern service C {
+    fn b1(lead: i32, move v: B1, tag: i32, f: f64, move w: B1) -> B1 = "abi3ds_c_b1"
+    fn b3(lead: i32, move v: B3, tag: i32, f: f64, move w: B3) -> B3 = "abi3ds_c_b3"
+    fn touch(lead: i32, move v: Touch, tag: i32, f: f64, move w: Touch) -> Touch = "abi3ds_c_touch"
+    fn mixed(lead: i32, move v: Mixed, tag: i32, f: f64, move w: Mixed) -> Mixed = "abi3ds_c_mixed"
+    fn w3(lead: i32, move v: W3, tag: i32, f: f64, move w: W3) -> W3 = "abi3ds_c_w3"
+    fn wide(lead: i32, move v: Wide, tag: i32, f: f64, move w: Wide) -> Wide = "abi3ds_c_wide"
+    fn odd17(lead: i32, move v: Odd17, tag: i32, f: f64, move w: Odd17) -> Odd17 = "abi3ds_c_odd17"
+    fn w16(lead: i32, move v: W16, tag: i32, f: f64, move w: W16) -> W16 = "abi3ds_c_w16"
+    fn w17(lead: i32, move v: W17, tag: i32, f: f64, move w: W17) -> W17 = "abi3ds_c_w17"
+    fn v1(lead: i32, move v: V1, tag: i32, f: f64, move w: V1) -> V1 = "abi3ds_c_v1"
+    fn v4(lead: i32, move v: V4, tag: i32, f: f64, move w: V4) -> V4 = "abi3ds_c_v4"
+    fn v5(lead: i32, move v: V5, tag: i32, f: f64, move w: V5) -> V5 = "abi3ds_c_v5"
+    fn d2(lead: i32, move v: D2, tag: i32, f: f64, move w: D2) -> D2 = "abi3ds_c_d2"
+    fn tagged(lead: i32, move v: Tagged, tag: i32, f: f64, move w: Tagged) -> Tagged = "abi3ds_c_tagged"
+    fn drive() -> u32 = "abi3ds_drive"
+    fn report(failures: u32) = "abi3ds_report"
+}
+
+priv fn beside(lead: i32, tag: i32, f: f64) -> bool { lead == 5 && tag == 7 && f == 0.25 }
+
+@c_fn("abi3ds_b_b1")
+pub fn b_b1(lead: i32, move v: B1, tag: i32, f: f64, move w: B1) -> B1 {
+    if beside(lead, tag, f) { B1 { a: v.a + w.a } } else { B1 { a: 0u8 } }
+}
+
+@c_fn("abi3ds_b_b3")
+pub fn b_b3(lead: i32, move v: B3, tag: i32, f: f64, move w: B3) -> B3 {
+    if beside(lead, tag, f) { B3 { a: v.a + w.a, b: v.b + w.b, c: v.c + w.c } } else { B3 { a: 0u8, b: 0u8, c: 0u8 } }
+}
+
+@c_fn("abi3ds_b_touch")
+pub fn b_touch(lead: i32, move v: Touch, tag: i32, f: f64, move w: Touch) -> Touch {
+    if beside(lead, tag, f) { Touch { x: v.x + w.x, y: v.y + w.y } } else { Touch { x: 0u16, y: 0u16 } }
+}
+
+@c_fn("abi3ds_b_mixed")
+pub fn b_mixed(lead: i32, move v: Mixed, tag: i32, f: f64, move w: Mixed) -> Mixed {
+    if beside(lead, tag, f) { Mixed { a: v.a + w.a, b: v.b + w.b } } else { Mixed { a: 0i32, b: 0.0f32 } }
+}
+
+@c_fn("abi3ds_b_w3")
+pub fn b_w3(lead: i32, move v: W3, tag: i32, f: f64, move w: W3) -> W3 {
+    if beside(lead, tag, f) { W3 { a: v.a + w.a, b: v.b + w.b, c: v.c + w.c } } else { W3 { a: 0u32, b: 0u32, c: 0u32 } }
+}
+
+@c_fn("abi3ds_b_wide")
+pub fn b_wide(lead: i32, move v: Wide, tag: i32, f: f64, move w: Wide) -> Wide {
+    if beside(lead, tag, f) { Wide { a: v.a + w.a, b: v.b + w.b } } else { Wide { a: 0u64, b: 0u32 } }
+}
+
+@c_fn("abi3ds_b_odd17")
+pub fn b_odd17(lead: i32, move v: Odd17, tag: i32, f: f64, move w: Odd17) -> Odd17 {
+    if beside(lead, tag, f) { Odd17 { a: [v.a[0] + w.a[0], v.a[1] + w.a[1], v.a[2] + w.a[2], v.a[3] + w.a[3], v.a[4] + w.a[4], v.a[5] + w.a[5], v.a[6] + w.a[6], v.a[7] + w.a[7], v.a[8] + w.a[8], v.a[9] + w.a[9], v.a[10] + w.a[10], v.a[11] + w.a[11], v.a[12] + w.a[12], v.a[13] + w.a[13], v.a[14] + w.a[14], v.a[15] + w.a[15], v.a[16] + w.a[16]] } } else { Odd17 { a: [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8] } }
+}
+
+@c_fn("abi3ds_b_w16")
+pub fn b_w16(lead: i32, move v: W16, tag: i32, f: f64, move w: W16) -> W16 {
+    if beside(lead, tag, f) { W16 { a: [v.a[0] + w.a[0], v.a[1] + w.a[1], v.a[2] + w.a[2], v.a[3] + w.a[3], v.a[4] + w.a[4], v.a[5] + w.a[5], v.a[6] + w.a[6], v.a[7] + w.a[7], v.a[8] + w.a[8], v.a[9] + w.a[9], v.a[10] + w.a[10], v.a[11] + w.a[11], v.a[12] + w.a[12], v.a[13] + w.a[13], v.a[14] + w.a[14], v.a[15] + w.a[15]] } } else { W16 { a: [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32] } }
+}
+
+@c_fn("abi3ds_b_w17")
+pub fn b_w17(lead: i32, move v: W17, tag: i32, f: f64, move w: W17) -> W17 {
+    if beside(lead, tag, f) { W17 { a: [v.a[0] + w.a[0], v.a[1] + w.a[1], v.a[2] + w.a[2], v.a[3] + w.a[3], v.a[4] + w.a[4], v.a[5] + w.a[5], v.a[6] + w.a[6], v.a[7] + w.a[7], v.a[8] + w.a[8], v.a[9] + w.a[9], v.a[10] + w.a[10], v.a[11] + w.a[11], v.a[12] + w.a[12], v.a[13] + w.a[13], v.a[14] + w.a[14], v.a[15] + w.a[15], v.a[16] + w.a[16]] } } else { W17 { a: [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32] } }
+}
+
+@c_fn("abi3ds_b_v1")
+pub fn b_v1(lead: i32, move v: V1, tag: i32, f: f64, move w: V1) -> V1 {
+    if beside(lead, tag, f) { V1 { x: v.x + w.x } } else { V1 { x: 0.0f32 } }
+}
+
+@c_fn("abi3ds_b_v4")
+pub fn b_v4(lead: i32, move v: V4, tag: i32, f: f64, move w: V4) -> V4 {
+    if beside(lead, tag, f) { V4 { x: v.x + w.x, y: v.y + w.y, z: v.z + w.z, w: v.w + w.w } } else { V4 { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 0.0f32 } }
+}
+
+@c_fn("abi3ds_b_v5")
+pub fn b_v5(lead: i32, move v: V5, tag: i32, f: f64, move w: V5) -> V5 {
+    if beside(lead, tag, f) { V5 { v: [v.v[0] + w.v[0], v.v[1] + w.v[1], v.v[2] + w.v[2], v.v[3] + w.v[3], v.v[4] + w.v[4]] } } else { V5 { v: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32] } }
+}
+
+@c_fn("abi3ds_b_d2")
+pub fn b_d2(lead: i32, move v: D2, tag: i32, f: f64, move w: D2) -> D2 {
+    if beside(lead, tag, f) { D2 { x: v.x + w.x, y: v.y + w.y } } else { D2 { x: 0.0f64, y: 0.0f64 } }
+}
+
+@c_fn("abi3ds_b_tagged")
+pub fn b_tagged(lead: i32, move v: Tagged, tag: i32, f: f64, move w: Tagged) -> Tagged {
+    if beside(lead, tag, f) { Tagged { k: v.k + w.k, n: v.n + w.n } } else { Tagged { k: 0u8, n: 0u8 } }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let failed: Vec<str> = []
+    let from_c: u32 = provide { C } {
+        let b1 = C.b1(5, move B1 { a: 1u8 }, 7, 0.25, move B1 { a: 20u8 })
+        if !(b1.a == 21) { failed.push(" B1") }
+        let b3 = C.b3(5, move B3 { a: 1u8, b: 2u8, c: 3u8 }, 7, 0.25, move B3 { a: 20u8, b: 21u8, c: 22u8 })
+        if !(b3.a == 21 && b3.b == 23 && b3.c == 25) { failed.push(" B3") }
+        let touch = C.touch(5, move Touch { x: 1u16, y: 2u16 }, 7, 0.25, move Touch { x: 20u16, y: 21u16 })
+        if !(touch.x == 21 && touch.y == 23) { failed.push(" Touch") }
+        let mixed = C.mixed(5, move Mixed { a: 1i32, b: 2.0f32 }, 7, 0.25, move Mixed { a: 20i32, b: 21.0f32 })
+        if !(mixed.a == 21 && mixed.b == 23.0) { failed.push(" Mixed") }
+        let w3 = C.w3(5, move W3 { a: 1u32, b: 2u32, c: 3u32 }, 7, 0.25, move W3 { a: 20u32, b: 21u32, c: 22u32 })
+        if !(w3.a == 21 && w3.b == 23 && w3.c == 25) { failed.push(" W3") }
+        let wide = C.wide(5, move Wide { a: 1u64, b: 2u32 }, 7, 0.25, move Wide { a: 20u64, b: 21u32 })
+        if !(wide.a == 21 && wide.b == 23) { failed.push(" Wide") }
+        let odd17 = C.odd17(5, move Odd17 { a: [1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8, 9u8, 10u8, 11u8, 12u8, 13u8, 14u8, 15u8, 16u8, 17u8] }, 7, 0.25, move Odd17 { a: [20u8, 21u8, 22u8, 23u8, 24u8, 25u8, 26u8, 27u8, 28u8, 29u8, 30u8, 31u8, 32u8, 33u8, 34u8, 35u8, 36u8] })
+        if !(odd17.a[0] == 21 && odd17.a[1] == 23 && odd17.a[2] == 25 && odd17.a[3] == 27 && odd17.a[4] == 29 && odd17.a[5] == 31 && odd17.a[6] == 33 && odd17.a[7] == 35 && odd17.a[8] == 37 && odd17.a[9] == 39 && odd17.a[10] == 41 && odd17.a[11] == 43 && odd17.a[12] == 45 && odd17.a[13] == 47 && odd17.a[14] == 49 && odd17.a[15] == 51 && odd17.a[16] == 53) { failed.push(" Odd17") }
+        let w16 = C.w16(5, move W16 { a: [1u32, 2u32, 3u32, 4u32, 5u32, 6u32, 7u32, 8u32, 9u32, 10u32, 11u32, 12u32, 13u32, 14u32, 15u32, 16u32] }, 7, 0.25, move W16 { a: [20u32, 21u32, 22u32, 23u32, 24u32, 25u32, 26u32, 27u32, 28u32, 29u32, 30u32, 31u32, 32u32, 33u32, 34u32, 35u32] })
+        if !(w16.a[0] == 21 && w16.a[1] == 23 && w16.a[2] == 25 && w16.a[3] == 27 && w16.a[4] == 29 && w16.a[5] == 31 && w16.a[6] == 33 && w16.a[7] == 35 && w16.a[8] == 37 && w16.a[9] == 39 && w16.a[10] == 41 && w16.a[11] == 43 && w16.a[12] == 45 && w16.a[13] == 47 && w16.a[14] == 49 && w16.a[15] == 51) { failed.push(" W16") }
+        let w17 = C.w17(5, move W17 { a: [1u32, 2u32, 3u32, 4u32, 5u32, 6u32, 7u32, 8u32, 9u32, 10u32, 11u32, 12u32, 13u32, 14u32, 15u32, 16u32, 17u32] }, 7, 0.25, move W17 { a: [20u32, 21u32, 22u32, 23u32, 24u32, 25u32, 26u32, 27u32, 28u32, 29u32, 30u32, 31u32, 32u32, 33u32, 34u32, 35u32, 36u32] })
+        if !(w17.a[0] == 21 && w17.a[1] == 23 && w17.a[2] == 25 && w17.a[3] == 27 && w17.a[4] == 29 && w17.a[5] == 31 && w17.a[6] == 33 && w17.a[7] == 35 && w17.a[8] == 37 && w17.a[9] == 39 && w17.a[10] == 41 && w17.a[11] == 43 && w17.a[12] == 45 && w17.a[13] == 47 && w17.a[14] == 49 && w17.a[15] == 51 && w17.a[16] == 53) { failed.push(" W17") }
+        let v1 = C.v1(5, move V1 { x: 1.0f32 }, 7, 0.25, move V1 { x: 20.0f32 })
+        if !(v1.x == 21.0) { failed.push(" V1") }
+        let v4 = C.v4(5, move V4 { x: 1.0f32, y: 2.0f32, z: 3.0f32, w: 4.0f32 }, 7, 0.25, move V4 { x: 20.0f32, y: 21.0f32, z: 22.0f32, w: 23.0f32 })
+        if !(v4.x == 21.0 && v4.y == 23.0 && v4.z == 25.0 && v4.w == 27.0) { failed.push(" V4") }
+        let v5 = C.v5(5, move V5 { v: [1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32] }, 7, 0.25, move V5 { v: [20.0f32, 21.0f32, 22.0f32, 23.0f32, 24.0f32] })
+        if !(v5.v[0] == 21.0 && v5.v[1] == 23.0 && v5.v[2] == 25.0 && v5.v[3] == 27.0 && v5.v[4] == 29.0) { failed.push(" V5") }
+        let d2 = C.d2(5, move D2 { x: 1.0f64, y: 2.0f64 }, 7, 0.25, move D2 { x: 20.0f64, y: 21.0f64 })
+        if !(d2.x == 21.0 && d2.y == 23.0) { failed.push(" D2") }
+        let tagged = C.tagged(5, move Tagged { k: 1u8, n: 2u8 }, 7, 0.25, move Tagged { k: 20u8, n: 21u8 })
+        if !(tagged.k == 21 && tagged.n == 23) { failed.push(" Tagged") }
+        let bits = C.drive()
+        C.report(bits + failed.len().to_u32() * 65536)
+        bits
+    }
+    std.sys.Stdio.write_out("Blood to C: ${failed.len()} of 14 shapes failed\n")?
+    for name in failed { std.sys.Stdio.write_out("$name\n")? }
+    std.sys.Stdio.write_out("C to Blood: failure bits $from_c (0 is a pass)\nPress START to exit\n")?
+}
