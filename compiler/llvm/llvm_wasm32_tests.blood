@@ -1283,30 +1283,6 @@ test "wasm32 read and write meet WASI libc's 32-bit size_t at the declare, the c
     }
 }
 
-const e = new WebAssembly.Instance(mod, {wasi_snapshot_preview1: {
-  fd_read(fd, ...args) { assert.equal(fd, 0); return transfer(...args); },
-  fd_write(fd, ...args) { assert.equal(fd, expectedFd); return transfer(...args); }
-}}).exports;
-const buf = e.memory.grow(1) * 65536;
-const mem = new DataView(e.memory.buffer);
-assert.equal(e.read(0, buf, 3), 1);
-assert.equal(e.write(1, buf, 3), 1);
-expectedFd = 2;
-assert.equal(e.write(2, buf, 3), 1);
-bytes = 0;
-assert.equal(e.read(0, buf, 3), 0);
-for (const [wasi, errno] of [[6, 35], [8, 9], [27, 4], [28, 22], [64, 32]]) {
-  error = wasi;
-  assert.equal(e.read(0, buf, 3), -1);
-  assert.equal(mem.getInt32(e.__errno_location(), true), errno);
-  assert.equal(e.write(2, buf, 3), -1);
-  assert.equal(mem.getInt32(e.__errno_location(), true), errno);
-}
-""")?
-        let _ = w32_run_out(js, ["$dir/check.cjs", "$dir/stdio.wasm"])?
-    }
-}
-
 /// On `p:32:32` (`PtrWidth.B32`), `ptrtoint ptr to i64` zero-extends the pointer so a bare
 /// `uadd.with.overflow.i64` never traps when `ptr + bytes` wraps past `2^32`. Both
 /// `tramp_slice_bytes` and `tramp_disjoint` must enforce the 32-bit bounds on `B32` (matching

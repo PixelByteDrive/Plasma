@@ -441,7 +441,7 @@ priv fn c_agg_needs_prezero(a: CAgg) -> bool {
     match a.pass {
         CPass.Memory | CPass.ByVal | CPass.ZeroSized => true
         CPass.Hfa | CPass.Word | CPass.Scalar => false
-        CPass.Wide | CPass.Pair | CPass.Eightbytes => a.skip > 0 || c_agg_fit(a) < a.size
+        CPass.Wide | CPass.Pair | CPass.Eightbytes | CPass.Words => a.skip > 0 || c_agg_fit(a) < a.size
     }
 }
 
