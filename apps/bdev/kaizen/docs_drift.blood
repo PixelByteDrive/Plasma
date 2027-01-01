@@ -454,13 +454,15 @@ priv fn kaizen_check_docs_drift_with_limits(mut t: KaizenTally, root: str, max_i
         }
         // Optional: this fork has no `pkg/ui`.
         let ui_guide_tests: str = "pkg/ui/app/guide_tests.blood"
-        let guide_tests_text: str = if std.os.exists("${root}/${ui_guide_tests}") ?? false {
+        // A stat error falls through to `dd_load`, which reports it.
+        let ui_guide_missing: bool = try { dd_stat_file("${root}/${ui_guide_tests}")? is .None } catch { std.sys.IoError { .. } => false }
+        let guide_tests_text: str = if ui_guide_missing {
+            ""
+        } else {
             match dd_load(root, ui_guide_tests) {
                 .Some(v) => v,
                 .None => return .None,
             }
-        } else {
-            ""
         }
         let pkg_readme_text: str = match dd_load(root, "pkg/README.md") {
             .Some(v) => v,
