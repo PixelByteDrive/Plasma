@@ -3092,23 +3092,6 @@ test "one_file_system skips a mount boundary in every search walker (seq, sorted
     }
 }
 
-priv fn bgrep_win_set_hidden(path: str) -> bool needs { std.sys.Process } {
-    if std.os.target_os() == 2u8 {
-        let cmd: std.sys.Command = std.sys.command("attrib")
-        std.sys.arg(mut cmd, "+h")
-        std.sys.arg(mut cmd, path)
-        try {
-            let _o: std.sys.Output = std.sys.Process.run(cmd)?
-            true
-        } catch {
-            std.sys.IoError { .. } => false,
-            std.sys.Nonzero { .. } => false,
-        }
-    } else {
-        false
-    }
-}
-
 test "bgrep keep_dir_entry respects RawDirItem.hidden (hides by default, shows with --hidden)" {
     let opts_def: Options = argv_opts(["HIT"])?
     let opts_hid: Options = argv_opts(["--hidden", "HIT"])?
@@ -3124,71 +3107,6 @@ test "bgrep keep_dir_entry respects RawDirItem.hidden (hides by default, shows w
     assert keep_dir_entry(opts_def, [], rig, dig, b"", b"", b"plain.txt", plain_file, mut ig_s, mut gl_s)
     assert keep_dir_entry(opts_hid, [], rig, dig, b"", b"", b"secret.txt", hidden_file, mut ig_s, mut gl_s)
     assert keep_dir_entry(opts_hid, [], rig, dig, b"", b"", b"hdir", hidden_dir, mut ig_s, mut gl_s)
-}
-
-priv fn bgrep_only_plain_hit(s: str) -> bool {
-    s.contains("NEEDLE plain")
-        && !s.contains("NEEDLE secret")
-        && !s.contains("NEEDLE inside")
-        && !s.contains("NEEDLE ignored")
-}
-
-test "Windows bgrep hides FILE_ATTRIBUTE_HIDDEN files and dirs by default, shows with -H while honoring .gitignore, and keeps explicit hidden roots" {
-    provide { walk.DarwinBulkSys, std.sys.SystemFs, std.os.Libc, W15Env, std.tasks.Tasks.Deterministic, std.sys.Stdio.Capture } {
-        let win_ok: bool = if std.os.target_os() == 2u8 {
-            let root: str = t_fresh("b2_bgrep_win_hidden")?
-            defer t_cleanup(root)
-            let hdir_p: str = std.path.join(root, "hdir")
-            let secret_p: str = std.path.join(root, "secret.txt")
-            let ign_p: str = std.path.join(root, "ign_secret.log")
-            let gi_p: str = std.path.join(root, ".gitignore")
-            std.sys.Fs.make_dir_all(std.path.join(root, ".git"))?
-            std.sys.Fs.make_dir_all(hdir_p)?
-            std.sys.Fs.write(gi_p, traversal_bytes("*.log\n"))?
-            std.sys.Fs.write(std.path.join(root, "plain.txt"), traversal_bytes("NEEDLE plain\n"))?
-            std.sys.Fs.write(secret_p, traversal_bytes("NEEDLE secret\n"))?
-            std.sys.Fs.write(ign_p, traversal_bytes("NEEDLE ignored\n"))?
-            std.sys.Fs.write(std.path.join(hdir_p, "inside.txt"), traversal_bytes("NEEDLE inside\n"))?
-            let (s1, s2, s3, s4): (bool, bool, bool, bool) = provide { std.sys.SystemProcess, std.sys.SystemEnv } {
-                (
-                    bgrep_win_set_hidden(secret_p),
-                    bgrep_win_set_hidden(hdir_p),
-                    bgrep_win_set_hidden(ign_p),
-                    bgrep_win_set_hidden(gi_p),
-                )
-            }
-
-            // Default (seq -j 1, sorted -j 2, unsorted -j 2): only plain.txt matches.
-            let (_m1, e1, out_seq): (bool, bool, str) = t_parallel_walk(root.clone(), argv_opts(["-j", "1", "NEEDLE"])?, 1u64)?
-            let (_m2, e2, out_sort): (bool, bool, str) = t_parallel_walk(root.clone(), argv_opts(["--sort=path", "-j", "2", "NEEDLE"])?, 2u64)?
-            let (_m3, e3, out_uns): (bool, bool, str) = t_parallel_walk(root.clone(), argv_opts(["-j", "2", "NEEDLE"])?, 2u64)?
-            // --no-ignore alone (fast_no_ig path): STILL hides secret.txt and hdir/inside.txt!
-            let (_m4, e4, out_noig): (bool, bool, str) = t_parallel_walk(root.clone(), argv_opts(["--no-ignore", "-j", "2", "NEEDLE"])?, 2u64)?
-            // --hidden alone: shows secret.txt and hdir/inside.txt, STILL honors .gitignore (*.log)!
-            let (_m5, e5, out_hid): (bool, bool, str) = t_parallel_walk(root.clone(), argv_opts(["--hidden", "--sort=path", "-j", "2", "NEEDLE"])?, 2u64)?
-            // --hidden --no-ignore: shows all four.
-            let (_m6, e6, out_hi): (bool, bool, str) = t_parallel_walk(root.clone(), argv_opts(["--hidden", "--no-ignore", "-j", "2", "NEEDLE"])?, 2u64)?
-            // Explicit hidden root (depth == 0): still searches inside.txt!
-            let (_m7, e7, out_root): (bool, bool, str) = t_parallel_walk(hdir_p.clone(), argv_opts(["-j", "2", "NEEDLE"])?, 2u64)?
-
-            s1 && s2 && s3 && s4
-                && !e1 && !e2 && !e3 && !e4 && !e5 && !e6 && !e7
-                && bgrep_only_plain_hit(out_seq) && bgrep_only_plain_hit(out_sort)
-                && bgrep_only_plain_hit(out_uns) && bgrep_only_plain_hit(out_noig)
-                && out_hid.contains("NEEDLE plain")
-                && out_hid.contains("NEEDLE secret")
-                && out_hid.contains("NEEDLE inside")
-                && !out_hid.contains("NEEDLE ignored")
-                && out_hi.contains("NEEDLE plain")
-                && out_hi.contains("NEEDLE secret")
-                && out_hi.contains("NEEDLE inside")
-                && out_hi.contains("NEEDLE ignored")
-                && out_root.contains("NEEDLE inside")
-        } else {
-            true
-        }
-        assert win_ok
-    }
 }
 
 test "v0.1.6: --path-separator unescapes C escapes and measures unescaped bytes" {

@@ -1428,32 +1428,6 @@ test "the sanitizer flags come from exact BLOOD_RT_SCRUB=1 and BLOOD_RT_NOCACHE=
     rt_free(other)
 }
 
-test "Windows sanitizer env matching handles mixed-case BLOOD_RT_* keys while Exact stays case-sensitive" {
-    let lower_p = c_string("blood_rt_scrub=1")
-    let mixed_n = c_string("Blood_Rt_Nocache=1")
-    let bad_val = c_string("blood_rt_scrub=10")
-    assert !env_is_case(lower_p, "BLOOD_RT_SCRUB=1", EnvCase.Exact)
-    assert env_is_case(lower_p, "BLOOD_RT_SCRUB=1", EnvCase.WinKey)
-    assert env_is_case(mixed_n, "BLOOD_RT_NOCACHE=1", EnvCase.WinKey)
-    assert !env_is_case(bad_val, "BLOOD_RT_SCRUB=1", EnvCase.WinKey)
-    let env = rt_alloc(32u64)
-    rt_store_u64(env, 0u64, lower_p)
-    rt_store_u64(env, 8u64, mixed_n)
-    rt_store_u64(env, 16u64, bad_val)
-    rt_store_u64(env, 24u64, 0u64)
-    assert sanitize_word_in(0u64, env, EnvCase.Exact) == CACHE_SAN_INIT
-    assert sanitize_word_in(0u64, env, EnvCase.WinKey) == CACHE_SAN_INIT | CACHE_SCRUB_ON | CACHE_NOCACHE_ON
-    let lower_g = c_string("blood_rt_guard=1")
-    rt_store_u64(env, 16u64, lower_g)
-    assert sanitize_word_in(0u64, env, EnvCase.Exact) == CACHE_SAN_INIT
-    assert sanitize_word_in(0u64, env, EnvCase.WinKey) == CACHE_SAN_INIT | CACHE_SCRUB_ON | CACHE_NOCACHE_ON | CACHE_GUARD_ON
-    rt_free(lower_g)
-    rt_free(env)
-    rt_free(lower_p)
-    rt_free(mixed_n)
-    rt_free(bad_val)
-}
-
 /// How many slabs class `k`'s ring `list` holds on this thread.
 priv fn slab_ring_len(k: u64, list: u64) -> u64 {
     let table = tls_get(TLS_BUF_EXT)

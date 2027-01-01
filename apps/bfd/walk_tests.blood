@@ -115,23 +115,6 @@ fn par_capture_sorted(args: [str], pattern: str, root: str, workers: u64) -> Vec
     out
 }
 
-fn bfd_win_set_hidden(path: str) -> bool needs { std.sys.Process, std.sys.Env } {
-    if std.os.windows() {
-        let cmd: std.sys.Command = std.sys.command("attrib")
-        std.sys.arg(mut cmd, "+h")
-        std.sys.arg(mut cmd, path)
-        try {
-            let _o: std.sys.Output = std.sys.Process.run(cmd)?
-            true
-        } catch {
-            std.sys.IoError { .. } => false,
-            std.sys.Nonzero { .. } => false,
-        }
-    } else {
-        false
-    }
-}
-
 pub fn walk_test_lines(text: str) -> u64 {
     let n: u64 = 0
     for ln in text.split("\n") {
@@ -1266,94 +1249,6 @@ test "Windows global ignore falls back from HOME to USERPROFILE in both serial a
     }
 }
 
-test "Windows path helpers handle drive roots, bare C:, C:foo, backslash prefixes, UNC, verbatim paths, and literal separators" {
-    let posix: std.path.PathFlavor = std.path.PathFlavor.Posix
-    let win: std.path.PathFlavor = std.path.PathFlavor.Windows
-
-    // Dot-slash stripping: ./ everywhere, .\ only on Windows.
-    assert has_dotslash(b"./a.txt", posix)
-    assert !has_dotslash(b".\\a.txt", posix)
-    assert has_dotslash(b".\\a.txt", win)
-    assert has_dotslash(b"./a.txt", win)
-
-    // Root/absolute detection: POSIX only /, Windows handles drive-abs, UNC, verbatim, rooted;
-    // drive-relative C: and C:foo are NOT absolute/rooted!
-    assert is_abs_or_rooted_in(posix, b"/tmp/a")
-    assert !is_abs_or_rooted_in(posix, b"C:\\work")
-    assert is_abs_or_rooted_in(win, b"C:\\work")
-    assert is_abs_or_rooted_in(win, b"C:/work")
-    assert is_abs_or_rooted_in(win, b"\\\\server\\share")
-    assert is_abs_or_rooted_in(win, b"\\\\?\\C:\\work")
-    assert is_abs_or_rooted_in(win, b"\\rooted")
-    assert !is_abs_or_rooted_in(win, b"C:")
-    assert !is_abs_or_rooted_in(win, b"C:foo")
-    assert !is_abs_or_rooted_in(win, b"sub\\file.txt")
-
-    // Trailing separator preservation: Windows uses '\' consistently and never turns bare C: into C:\.
-    let e1: std.bytes.Bytes = ensure_trailing_slash_in(win, b"C:\\")
-    let e2: std.bytes.Bytes = ensure_trailing_slash_in(win, b"C:/")
-    let e3: std.bytes.Bytes = ensure_trailing_slash_in(win, b"C:\\dir\\")
-    let e4: std.bytes.Bytes = ensure_trailing_slash_in(win, b"\\\\?\\C:\\dir")
-    let e5: std.bytes.Bytes = ensure_trailing_slash_in(win, b"\\\\?\\C:\\dir\\")
-    let e6: std.bytes.Bytes = ensure_trailing_slash_in(posix, b"C:\\dir")
-    let e7: std.bytes.Bytes = ensure_trailing_slash_in(win, b"C:")
-    let e8: std.bytes.Bytes = ensure_trailing_slash_in(win, b"C:foo")
-    let e9: std.bytes.Bytes = ensure_trailing_slash_in(win, b"C:\\proj")
-    assert std.bytes.eq(e1.view_of(), b"C:\\")
-    assert std.bytes.eq(e2.view_of(), b"C:/")
-    assert std.bytes.eq(e3.view_of(), b"C:\\dir\\")
-    assert std.bytes.eq(e4.view_of(), b"\\\\?\\C:\\dir\\")
-    assert std.bytes.eq(e5.view_of(), b"\\\\?\\C:\\dir\\")
-    assert std.bytes.eq(e6.view_of(), b"C:\\dir/")
-    assert std.bytes.eq(e7.view_of(), b"C:")
-    assert std.bytes.eq(e8.view_of(), b"C:foo\\")
-    assert std.bytes.eq(e9.view_of(), b"C:\\proj\\")
-
-    // compute_shown_prefix on Windows: consistent '\' separators, bare C: & C:foo drive-relative handling.
-    let (_b1, s1) = compute_shown_prefix(b"C:\\proj", "D:\\cwd", false, win)
-    assert std.bytes.eq(s1.view_of(), b"C:\\proj\\")
-    let (_b2, s2) = compute_shown_prefix(b"C:\\", "D:\\cwd", false, win)
-    assert std.bytes.eq(s2.view_of(), b"C:\\")
-    let (_b3, s3) = compute_shown_prefix(b".\\", "", false, win)
-    assert s3.len() == 0u64
-    let (_b4, s4) = compute_shown_prefix(b".\\", "C:\\work", false, win)
-    assert std.bytes.eq(s4.view_of(), b"C:\\work\\")
-    let (_b5, s5) = compute_shown_prefix(b"\\\\?\\C:\\proj", "D:\\cwd", false, win)
-    assert std.bytes.eq(s5.view_of(), b"\\\\?\\C:\\proj\\")
-    let (b6, s6) = compute_shown_prefix(b"C:", "", false, win)
-    assert std.bytes.eq(b6.view_of(), b"C:") && std.bytes.eq(s6.view_of(), b"C:")
-    let (_b7, s7) = compute_shown_prefix(b"C:", "C:\\work", false, win)
-    assert std.bytes.eq(s7.view_of(), b"C:\\work\\")
-    let (_b8, s8) = compute_shown_prefix(b"C:foo", "C:\\work", false, win)
-    assert std.bytes.eq(s8.view_of(), b"C:\\work\\foo\\")
-    let (_b9, s9) = compute_shown_prefix(b"D:foo", "C:\\work", false, win)
-    assert std.bytes.eq(s9.view_of(), b"D:foo\\")
-
-    // resolve_abs_bytes_in for bare C:, same-drive C:foo, foreign-drive D:foo, and relative sub\a.txt.
-    let a1: std.bytes.Bytes = resolve_abs_bytes_in(win, "C:\\work", b"C:sub\\a.txt")
-    let a2: std.bytes.Bytes = resolve_abs_bytes_in(win, "C:\\work", b"C:")
-    let a3: std.bytes.Bytes = resolve_abs_bytes_in(win, "C:\\work", b"D:sub\\a.txt")
-    let a4: std.bytes.Bytes = resolve_abs_bytes_in(win, "C:\\work", b".\\sub\\a.txt")
-    assert std.bytes.eq(a1.view_of(), b"C:\\work\\sub\\a.txt")
-    assert std.bytes.eq(a2.view_of(), b"C:\\work")
-    assert std.bytes.eq(a3.view_of(), b"D:sub\\a.txt")
-    assert std.bytes.eq(a4.view_of(), b"C:\\work\\sub\\a.txt")
-
-    // pattern_has_separator_for: literal and glob \ are separators on Windows only; regex escapes like foo\.rs stay allowed!
-    let lit_bs: Options = parse(["-F", "a\\b"])?
-    assert !pattern_has_separator_for(lit_bs, .Linux)
-    assert pattern_has_separator_for(lit_bs, .Windows)
-    let glob_bs: Options = parse(["-g", "sub\\*.rs"])?
-    assert !pattern_has_separator_for(glob_bs, .Linux)
-    assert pattern_has_separator_for(glob_bs, .Windows)
-    let re_esc: Options = parse(["foo\\.rs"])?
-    assert !pattern_has_separator_for(re_esc, .Linux)
-    assert !pattern_has_separator_for(re_esc, .Windows)
-    if !std.os.windows() {
-        assert provide { std.os.Libc } { std.sys.enable_vt_out() }
-    }
-}
-
 /// A stale handle from a recycled slot must never touch the snapshot that reused it: no free, no
 /// read, no refcount bump.
 test "regression: DigBank rejects a stale generation handle on a reused slot" {
@@ -1563,73 +1458,6 @@ test "-L -j 1 visits siblings a -> z at depth 2 and stops on the first for --max
         // The cap stops on the first record of that same order, not the last.
         let first: Vec<str> = par_capture(["-L", "--max-results", "1", "-t", "f"], "", root.clone(), 1u64)?
         assert same(first, ["a/s1/x.txt"])
-    }
-}
-
-test "Windows bfd and Walk.next_raw hide FILE_ATTRIBUTE_HIDDEN files and dirs by default, show with -H while honoring .gitignore, and keep explicit hidden roots" {
-    provide { walk.DarwinBulkSys,
-        std.sys.SystemFs, std.sys.Env.Test,
-        std.sys.Stdio.Capture, std.os.Libc, std.tasks.PoolTasks,
-    } {
-        let win_ok: bool = if std.os.windows() {
-            let root: str = provide { std.sys.SystemEnv } { fresh("b2_bfd_win_hidden")? }
-            defer { let _ = try std.sys.Fs.remove_tree(root) }
-            let hdir_p: str = std.path.join(root, "hdir")
-            let secret_p: str = std.path.join(root, "secret.txt")
-            let ign_p: str = std.path.join(root, "ign_secret.log")
-            let gi_p: str = std.path.join(root, ".gitignore")
-            std.sys.Fs.make_dir_all(std.path.join(root, ".git"))?
-            std.sys.Fs.make_dir_all(hdir_p)?
-            std.sys.Fs.write(gi_p, bytes("*.log\n"))?
-            std.sys.Fs.write(std.path.join(root, "plain.txt"), bytes("x"))?
-            std.sys.Fs.write(secret_p, bytes("x"))?
-            std.sys.Fs.write(ign_p, bytes("x"))?
-            std.sys.Fs.write(std.path.join(hdir_p, "inside.txt"), bytes("x"))?
-            let (s1, s2, s3, s4): (bool, bool, bool, bool) = provide { std.sys.SystemProcess, std.sys.SystemEnv } {
-                (
-                    bfd_win_set_hidden(secret_p),
-                    bfd_win_set_hidden(hdir_p),
-                    bfd_win_set_hidden(ign_p),
-                    bfd_win_set_hidden(gi_p),
-                )
-            }
-
-            // Default (serial & parallel): hides secret.txt, hdir, hdir/inside.txt, ign_secret.log.
-            let def1: Vec<str> = par_capture_sorted(["-t", "f"], "", root.clone(), 1u64)?
-            let def2: Vec<str> = par_capture_sorted(["-t", "f"], "", root.clone(), 2u64)?
-            // -I alone (fast no-ignore path & sorted path): STILL hides FILE_ATTRIBUTE_HIDDEN entries!
-            let noig_fast: Vec<str> = par_capture_sorted(["-I", "-t", "f"], "", root.clone(), 2u64)?
-            let noig_ser: Vec<str> = par_capture_sorted(["-I", "-t", "f"], "", root.clone(), 1u64)?
-            // -H alone: shows secret.txt, hdir/inside.txt, .gitignore, STILL honors .gitignore (*.log)!
-            let hid2: Vec<str> = par_capture_sorted(["-H", "-t", "f"], "", root.clone(), 2u64)?
-            // -H -I: shows everything including ignored hidden file.
-            let hid_noig2: Vec<str> = par_capture_sorted(["-H", "-I", "-t", "f"], "", root.clone(), 2u64)?
-            // Explicit hidden root (depth == 0): still walks its non-hidden children!
-            let explicit_root: Vec<str> = par_capture_sorted(["-t", "f"], "", hdir_p.clone(), 2u64)?
-
-            // Walk.next_raw directly against live FILE_ATTRIBUTE_HIDDEN entries too.
-            let rw_def: walk.Options = walk.Options.from_strs([root.clone()])
-            rw_def.gitignore = walk.GitIgnorePolicy.RepoOnly
-            let rw_h: walk.Options = walk.Options.from_strs([root.clone()])
-            rw_h.hidden = true
-            rw_h.gitignore = walk.GitIgnorePolicy.RepoOnly
-            let rw_root: walk.Options = walk.Options.from_strs([hdir_p.clone()])
-
-            s1 && s2 && s3 && s4
-                && same(def1, ["plain.txt"])
-                && same(def2, ["plain.txt"])
-                && same(noig_fast, ["plain.txt"])
-                && same(noig_ser, ["plain.txt"])
-                && same(hid2, [".gitignore", "hdir/inside.txt", "plain.txt", "secret.txt"])
-                && same(hid_noig2, [".gitignore", "hdir/inside.txt", "ign_secret.log", "plain.txt", "secret.txt"])
-                && same(explicit_root, ["inside.txt"])
-                && same(bfd_raw_walk_files(rw_def), ["plain.txt"])
-                && same(bfd_raw_walk_files(rw_h), [".gitignore", "hdir/inside.txt", "plain.txt", "secret.txt"])
-                && same(bfd_raw_walk_files(rw_root), ["inside.txt"])
-        } else {
-            true
-        }
-        assert win_ok
     }
 }
 

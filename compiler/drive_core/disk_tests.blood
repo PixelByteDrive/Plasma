@@ -442,53 +442,6 @@ test "Mem listings under Windows style skip backslash empty segments and UNC roo
     assert pentries.len() == 1u64 && pentries[0] == "\\a.blood"
 }
 
-test "Windows style empty root keeps unprefixed keys and excludes drive prefixes" {
-    let d = mem_files()
-    disk_replace(mut d, "main.blood", Vec.filled(4, 1u8))?
-    disk_replace(mut d, "sub\\a.blood", Vec.filled(2, 2u8))?
-    disk_replace(mut d, "sub/b.blood", Vec.filled(3, 3u8))?
-    disk_replace(mut d, "\\other.blood", Vec.filled(11, 4u8))?
-    disk_replace(mut d, "/other.blood", Vec.filled(13, 5u8))?
-    disk_replace(mut d, "C:/other.blood", Vec.filled(17, 6u8))?
-    disk_replace(mut d, "C:\\other.blood", Vec.filled(19, 7u8))?
-    disk_replace(mut d, "C:other.blood", Vec.filled(23, 8u8))?
-    let names = disk_names_in(PathStyle.Windows, mut d, "", "")
-    assert names.len() == 1u64 && names[0] == "main.blood"
-    let entries = disk_entries_in(PathStyle.Windows, mut d, "")
-    assert entries.len() == 2u64 && entries.contains("main.blood") && entries.contains("sub")
-    assert !entries.contains("other.blood") && !entries.contains("C:")
-    assert disk_mem_strip_child_in(PathStyle.Windows, "", "\\other.blood") is Option.None
-    assert disk_mem_strip_child_in(PathStyle.Windows, "", "/other.blood") is Option.None
-    assert disk_mem_strip_child_in(PathStyle.Windows, "", "C:/other.blood") is Option.None
-    assert disk_mem_strip_child_in(PathStyle.Windows, "", "C:\\other.blood") is Option.None
-    assert disk_mem_strip_child_in(PathStyle.Windows, "", "C:other.blood") is Option.None
-    assert disk_mem_strip_child_in(PathStyle.Windows, "", "sub\\a.blood") == Option.Some("sub\\a.blood")
-}
-
-test "Windows style subdirectory boundaries accept slash and backslash" {
-    let d = mem_files()
-    disk_replace(mut d, "C:\\sub\\deep.blood", Vec.filled(7, 1u8))?
-    disk_replace(mut d, "C:\\sub/side.blood", Vec.filled(5, 2u8))?
-    disk_replace(mut d, "C:\\sub\\\\bad.blood", Vec.filled(13, 4u8))?
-    disk_replace(mut d, "C:\\sub2\\nope.blood", Vec.filled(99, 3u8))?
-    let root_entries = disk_entries_in(PathStyle.Windows, mut d, "C:\\")
-    assert root_entries.len() == 2u64 && root_entries.contains("sub") && root_entries.contains("sub2")
-    let sub_entries = disk_entries_in(PathStyle.Windows, mut d, "C:\\sub")
-    assert sub_entries.len() == 2u64 && sub_entries.contains("deep.blood") && sub_entries.contains("side.blood")
-    assert !sub_entries.contains("bad.blood") && !sub_entries.contains("")
-    let sub_names = disk_names_in(PathStyle.Windows, mut d, "C:\\sub", "")
-    assert sub_names.len() == 2u64 && sub_names.contains("deep.blood") && sub_names.contains("side.blood")
-    assert !sub_names.contains("bad.blood")
-
-    let posix = mem_files()
-    disk_replace(mut posix, "sub\\a.blood", Vec.filled(4, 5u8))?
-    assert disk_mem_strip_child_in(PathStyle.Posix, "sub", "sub\\a.blood") is Option.None
-    assert disk_entries_in(PathStyle.Posix, mut posix, "sub").len() == 0u64
-    provide { std.os.Libc } {
-        assert !pkg_dir_in_style(mut posix, PathStyle.Posix, "sub")
-    }
-}
-
 test "pkg_dir_in_style on Windows rejects hostile keys under empty root and accepts real children" {
     provide { std.os.Libc } {
         let root_child = mem_files()

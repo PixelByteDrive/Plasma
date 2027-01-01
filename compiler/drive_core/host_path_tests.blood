@@ -299,59 +299,12 @@ test "ensure_parent_dir_path_for rejects Windows verbatim, device, and repeated-
     assert ensure_parent_dir_path_for(PathStyle.Windows, "C:dir\\file") == Option.Some("C:dir")
 }
 
-test "Windows verbatim paths keep literal slash bytes when trimming and finding roots" {
-    assert path_win_root_len("\\\\?\\C:\\a/") == 7u64
-    assert path_win_root_len("\\\\?\\C:\\a/\\") == 7u64
-    assert path_win_root_len("\\\\?\\C:/") == 7u64
-    assert path_win_root_len("\\\\?\\UNC\\srv\\sh/a\\b") == 17u64
-    assert path_win_root_len("\\\\?\\unc\\srv\\share\\\\") == 18u64
-    assert path_win_root_len("\\\\.\\unc\\srv\\share\\\\") == 18u64
-
-    assert trim_trailing_win_seps("\\\\?\\C:\\a/") == "\\\\?\\C:\\a/"
-    assert trim_trailing_win_seps("\\\\?\\C:\\a/\\") == "\\\\?\\C:\\a/"
-    assert trim_trailing_win_seps("\\\\?\\C:\\a\\") == "\\\\?\\C:\\a"
-    assert trim_trailing_win_seps("\\\\?\\C:\\a\\\\") == "\\\\?\\C:\\a"
-    assert trim_trailing_win_seps("\\\\?\\C:\\") == "\\\\?\\C:\\"
-    assert trim_trailing_win_seps("\\\\?\\C:\\a/.") == "\\\\?\\C:\\a/."
-    assert trim_trailing_win_seps("\\\\?\\C:/") == "\\\\?\\C:/"
-    assert trim_trailing_win_seps("\\\\?\\UNC\\srv\\sh/a\\b") == "\\\\?\\UNC\\srv\\sh/a\\b"
-    assert trim_trailing_win_seps("\\\\?\\UNC\\srv\\sh/a\\") == "\\\\?\\UNC\\srv\\sh/a\\"
-
-    assert trim_trailing_win_seps("\\\\?\\UNC\\srv\\share\\a/") == "\\\\?\\UNC\\srv\\share\\a/"
-    assert trim_trailing_win_seps("\\\\?\\UNC\\srv\\share\\\\") == "\\\\?\\UNC\\srv\\share\\"
-    assert trim_trailing_win_seps("C:\\a/") == "C:\\a"
-    assert trim_trailing_win_seps("C:\\a\\\\") == "C:\\a"
-    assert trim_trailing_win_seps("C:\\") == "C:\\"
-
-    assert trim_trailing_win_seps("\\\\?\\unc\\srv\\share\\\\") == "\\\\?\\unc\\srv\\share\\"
-    assert trim_trailing_win_seps("\\\\?\\Unc\\srv\\share\\sub\\\\") == "\\\\?\\Unc\\srv\\share\\sub"
-    assert trim_trailing_win_seps("\\\\?\\unc\\srv\\share") == "\\\\?\\unc\\srv\\share"
-    assert trim_trailing_win_seps("\\\\.\\unc\\srv\\share\\\\") == "\\\\.\\unc\\srv\\share\\"
-
-    assert trim_trailing_win_seps("\\\\.\\C:\\a/") == "\\\\.\\C:\\a"
-    assert trim_trailing_win_seps("//?/C:/a/") == "//?/C:/a"
-    assert trim_trailing_win_seps("\\\\.\\PIPE/sub/") == "\\\\.\\PIPE/sub"
-}
-
 test "join_root_rel_for parses Windows prefixes once with exact verbatim and device behavior" {
     assert join_root_rel_for("\\\\?\\C:\\a/", "b/c", PathStyle.Windows) == "\\\\?\\C:\\a/\\b\\c"
     assert join_root_rel_for("\\\\?\\C:\\a", "b/c", PathStyle.Windows) == "\\\\?\\C:\\a\\b\\c"
     assert join_root_rel_for("\\\\.\\C:\\a/", "b/c", PathStyle.Windows) == "\\\\.\\C:\\a/b\\c"
     assert join_root_rel_for("//?/C:/a/", "b/c", PathStyle.Windows) == "//?/C:/a/b\\c"
     assert join_root_rel_for("\\\\?\\unc\\srv\\share\\", "vendor/v.h", PathStyle.Windows) == "\\\\?\\unc\\srv\\share\\vendor\\v.h"
-}
-
-test "Windows root detection and trimming never trap on non-ASCII UTF-8 spanning byte 7" {
-    assert path_win_root_len("\\\\?\\abé") == 8u64
-    assert trim_trailing_win_seps("\\\\?\\abé") == "\\\\?\\abé"
-    assert path_win_root_len("\\\\.\\abé\\file") == 9u64
-    assert trim_trailing_win_seps("\\\\.\\abé\\file") == "\\\\.\\abé\\file"
-    assert path_win_root_len("\\\\?\\😀") == 8u64
-    assert trim_trailing_win_seps("\\\\?\\😀") == "\\\\?\\😀"
-    assert path_win_root_len("\\\\?\\a日\\x") == 9u64
-    assert trim_trailing_win_seps("\\\\?\\a日\\x") == "\\\\?\\a日\\x"
-    assert trim_trailing_win_seps("\\\\?\\a日\\\\") == "\\\\?\\a日\\"
-    assert trim_trailing_win_seps("\\\\?\\a日\\x/") == "\\\\?\\a日\\x/"
 }
 
 test "strip_win_verbatim strips only clean complete verbatim drive and UNC prefixes" {

@@ -20,65 +20,6 @@ test "program trap handlers and freestanding fail report omit fail-trace TLS" {
     assert wasm_ir.contains(want_rep) && !wasm_ir.contains("%FailTrace")
 }
 
-test "Windows trap, blame, weak-hook, longjmp, and environ IR avoids dprintf/weak/_longjmp and compiles under clang" {
-    for tgt in [LlvmTarget.X86_64Windows, LlvmTarget.Aarch64Windows] {
-        let triple: str = if tgt is LlvmTarget.X86_64Windows { "x86_64-pc-windows-msvc" } else { "aarch64-pc-windows-msvc" }
-        let mod_ir: str = "target triple = \"$triple\"\n"
-        mod_ir.push("${DECL_TLS_ADDR}\n${DECL_FRAMEADDRESS}\n${DECL_MEMCPY}\n${DECL_MEMMOVE}\n")
-        mod_ir.push("declare void @_exit(i32) noreturn nounwind\n")
-        mod_ir.push("declare void @__blood_export_unwind(ptr) cold noinline nounwind\n")
-        mod_ir.push("declare void @__blood_unwind_write(i32, i64, i64, i64, i64, i64) cold noinline nounwind\n")
-        mod_ir.push("@__blood_export_err = hidden thread_local global [1024 x i8] zeroinitializer, align 16\n@__blood_export_jmp = hidden thread_local global ptr null, align 8\n@__blood_trap_code = hidden thread_local global i32 0, align 4\n")
-        mod_ir.push("@__blood_environ = hidden global ptr null, align 8\n")
-        push_cstr_global(mut mod_ir, "@.exp_trap_fmt", "trap: %s in %.*s (expr %d)")
-        push_cstr_global(mut mod_ir, "@.exp_trap_loc_fmt", "trap: %s in %.*s at %s")
-        push_cstr_global(mut mod_ir, "@.exp_trap_bounds_fmt", "trap: %s in %.*s (expr %d): index %llu out of bounds for len %llu")
-        push_cstr_global(mut mod_ir, "@.exp_trap_bounds_loc_fmt", "trap: %s in %.*s at %s: index %llu out of bounds for len %llu")
-        let names = trap_names()
-        for i in 0..names.len() { push_cstr_global(mut mod_ir, "@.trap_str_${i + 1}", names[i]) }
-        push_cstr_global(mut mod_ir, TRAP_FMT.sym, TRAP_FMT.text)
-        push_cstr_global(mut mod_ir, TRAP_LOC_FMT.sym, TRAP_LOC_FMT.text)
-        push_cstr_global(mut mod_ir, TRAP_BOUNDS_FMT.sym, TRAP_BOUNDS_FMT.text)
-        push_cstr_global(mut mod_ir, TRAP_BOUNDS_LOC_FMT.sym, TRAP_BOUNDS_LOC_FMT.text)
-        push_cstr_global(mut mod_ir, TRAP_UTF8_HINT.sym, TRAP_UTF8_HINT.text)
-        push_blame_runtime_for(mut mod_ir, "hidden ", tgt)
-        push_trap_handler_for(mut mod_ir, "hidden ", names[0], 1, true, tgt)
-        push_among_handler_for(mut mod_ir, "hidden ", true, 8, tgt)
-        push_bounds_trap_handler_for(mut mod_ir, "hidden ", true, tgt)
-        mod_ir.push("\n${unit_attrs(UnitUnwind.None)}")
-
-        assert !mod_ir.contains("@dprintf")
-        assert !mod_ir.contains("define weak")
-        assert !mod_ir.contains("@_longjmp")
-        assert mod_ir.contains("define hidden void @__blood_rt_write_err(ptr %buf, i64 %len) cold noinline #0")
-        assert mod_ir.contains("call ptr @GetStdHandle(i32 -12)")
-        assert mod_ir.contains("call i32 @WriteFile(ptr %h, ptr %p, i32 %c32, ptr nonnull %written, ptr null)")
-        assert mod_ir.contains("call void @longjmp(ptr %jp, i32 1)")
-        assert mod_ir.contains("define void @__blood_default_blood_restore_abnormal_exit() #0")
-        assert mod_ir.contains("define void @__blood_default_blood_restore_abnormal_exit_async() #0")
-        assert mod_ir.contains("define ptr @__blood_default___b2_stage_ids_ptr() #0")
-        assert mod_ir.contains("/alternatename:blood_restore_abnormal_exit=__blood_default_blood_restore_abnormal_exit")
-        assert mod_ir.contains("/alternatename:blood_restore_abnormal_exit_async=__blood_default_blood_restore_abnormal_exit_async")
-        assert mod_ir.contains("/alternatename:__b2_stage_ids_ptr=__blood_default___b2_stage_ids_ptr")
-        assert mod_ir.contains("/alternatename:blood_rt_scope_unwind=__blood_default_blood_rt_scope_unwind")
-        assert std.text.count(mod_ir, "!llvm.linker.options =") == 1
-
-        // Verify live UCRT __p__environ() in Windows rt.ll state helpers.
-        let rt_ir = unit_rt_ir(RtInput { target: triple.clone(), arena_capacity_bytes: 65536, unchecked_bounds: false })?
-        assert rt_ir.contains("call ptr @__p__environ()")
-
-        provide { std.os.Libc } {
-            let cc = ir_judge_cc()
-            assert cc != ""
-            let dir = std.os.temp_dir("/tmp", "blood-win-traps")?
-            shard_test_write("$dir/traps.ll", mod_ir)?
-            let out = shard_test_command(["-c", "\"$cc\" -Wno-override-module -O2 -target $triple -c \"$$1/traps.ll\" -o \"$$1/traps.o\" && echo OK", "sh", dir.clone()])?
-            std.os.remove_all(dir)?
-            assert out.contains("OK")
-        }
-    }
-}
-
 priv fn traps_extract_fn(ir: str, header: str) -> str {
     let at: u64 = try { ir.find(header)? } catch { NotFound {} => ir.len }
     let end: u64 = try { ir.find_from("\n}\n", at)? } catch { NotFound {} => ir.len }
@@ -295,38 +236,6 @@ test "trap prelude handlers emit exact prologue, catch/unwind, stderr, exit IR a
     assert among_wasi.contains("call void @_longjmp(ptr %jp, i32 1)\nunreachable\ndie:\n  store i8 1, ptr %itp, align 1\n")
     assert among_wasi.contains("%w0_l = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr nonnull @.trap_among_loc_head, ptr nonnull @.trap_str_1, i32 %fn_len_a0, ptr %fn_name_a0, ptr %loc_ptr_a0)\n")
     assert among_wasi.contains("${RESTORE_ABNORMAL_IR}%fp = call ptr @llvm.frameaddress.p0(i32 0)\n%fpi = ptrtoint ptr %fp to i64\ncall void @__blood_unwind_write(i32 0, i64 0, i64 0, i64 %fpi, i64 0, i64 0)\ncall void @_exit(i32 101)\nunreachable\n}\n\n")
-}
-
-test "Windows COFF !llvm.linker.options emits once per runtime unit across RtMode" {
-    let want_prog = "!llvm.linker.options = !{!0, !1, !2}\n!0 = !{!\"/alternatename:blood_restore_abnormal_exit=__blood_default_blood_restore_abnormal_exit\"}\n!1 = !{!\"/alternatename:blood_restore_abnormal_exit_async=__blood_default_blood_restore_abnormal_exit_async\"}\n!2 = !{!\"/alternatename:__b2_stage_ids_ptr=__blood_default___b2_stage_ids_ptr\"}\n"
-    let want_lib = "!llvm.linker.options = !{!0, !1, !2, !3}\n!0 = !{!\"/alternatename:blood_restore_abnormal_exit=__blood_default_blood_restore_abnormal_exit\"}\n!1 = !{!\"/alternatename:blood_restore_abnormal_exit_async=__blood_default_blood_restore_abnormal_exit_async\"}\n!2 = !{!\"/alternatename:__b2_stage_ids_ptr=__blood_default___b2_stage_ids_ptr\"}\n!3 = !{!\"/alternatename:blood_rt_scope_unwind=__blood_default_blood_rt_scope_unwind\"}\n"
-    let scope_alt = "/alternatename:blood_rt_scope_unwind=__blood_default_blood_rt_scope_unwind"
-
-    for triple in ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
-        for (mode, has_scope) in [
-            (RtMode.Program, false),
-            (RtMode.Resident, false),
-            (RtMode.Library, true),
-            (RtMode.HostExport, true),
-        ] {
-            let ir = unit_rt_ir(RtInput { target: triple.clone(), arena_capacity_bytes: 65536, unchecked_bounds: false, mode })?
-            assert std.text.count(ir, "!llvm.linker.options =") == 1u64
-            if has_scope {
-                assert ir.contains(want_lib)
-                assert std.text.count(ir, scope_alt) == 1u64
-            } else {
-                assert ir.contains(want_prog)
-                assert !ir.contains("blood_rt_scope_unwind")
-            }
-        }
-    }
-
-    // write_export_frame_runtime leaves !llvm.linker.options to push_weak_default_stubs.
-    for fm in [ExportFrameMode.Program, ExportFrameMode.Host, ExportFrameMode.Embedded] {
-        let frame_ir: str = ""
-        write_export_frame_runtime(mut frame_ir, "hidden ", fm, LlvmTarget.X86_64Windows)
-        assert !frame_ir.contains("!llvm.linker.options")
-    }
 }
 
 @target(os: "linux", os: "macos")

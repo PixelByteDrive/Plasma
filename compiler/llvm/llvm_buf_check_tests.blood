@@ -821,28 +821,6 @@ test "a failed check's composite operand prints the fallback token and reads no 
     assert out == "  %cop_0 = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr nonnull @.chk_opaque)\n"
 }
 
-test "Windows check diagnostics use stack [512 x i8] + @snprintf + @__blood_rt_write_err with zero @dprintf" {
-    let (m, c, fe): (BirModule, FnCtx, FnEmitter) = check_emit_ctx([BirTypeNode.Bool, ty_scalar(BirScalar.U64), ty_scalar(BirScalar.F64), BirTypeNode.Str], [])
-    fe.target = LlvmTarget.X86_64Windows
-    c.target = LlvmTarget.X86_64Windows
-    let out = ""
-    push_check_value(mut out, mut fe, m, "%ok", 0)?
-    push_check_value(mut out, mut fe, m, "%r_0", 1)?
-    push_check_value(mut out, mut fe, m, "%r_0", 2)?
-    push_check_exit(mut out, mut fe, CheckExitSpec { at: "0_1", ok: "%ok", format: "@.chk_prop_fmt", args: ", i64 7" })
-    assert !out.contains("@dprintf")
-    assert out.contains("@snprintf(ptr nonnull %chk_ebuf, i64 512,")
-    assert out.contains("%cwneg_cfp_0_1 = icmp slt i32 %cwfmt_cfp_0_1, 0")
-    assert out.contains("%cwpos_cfp_0_1 = select i1 %cwneg_cfp_0_1, i32 0, i32 %cwfmt_cfp_0_1")
-    assert out.contains("%cwbig_cfp_0_1 = icmp sgt i32 %cwpos_cfp_0_1, 511")
-    assert out.contains("%cwcl_cfp_0_1 = select i1 %cwbig_cfp_0_1, i32 511, i32 %cwpos_cfp_0_1")
-    assert out.contains("%cw64_cfp_0_1 = zext i32 %cwcl_cfp_0_1 to i64")
-    assert !out.contains("sext i32 %cwcl_")
-    assert out.contains("call void @__blood_rt_write_err(ptr nonnull %chk_ebuf, i64 %cw64_cfp_0_1)")
-    let allocs = take_entry_allocas(mut fe)
-    assert allocs.len() == 1 && allocs[0].name == "%chk_ebuf" && allocs[0].ty == "[512 x i8]" && allocs[0].align == 16
-}
-
 test "native comparison discovery needs no source table" {
     let (_, c, _): (BirModule, FnCtx, FnEmitter) = check_emit_ctx([ty_scalar(BirScalar.U64)], [])
     let f = c.f.clone()

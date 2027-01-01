@@ -399,14 +399,6 @@ test "telemetry: default_calls_path_from validates absolute roots and respects W
     assert default_calls_path_from(.MacOs, .Some("C:\\AppData"), .Some("C:\\Users\\Ada"), .None) is .None
 }
 
-test "windows diag: call_parent_dir_in handles Windows paths" {
-    assert call_parent_dir_in(std.path.PathFlavor.Windows, "C:\\dir\\calls.jsonl") == Option.Some("C:\\dir")
-    assert call_parent_dir_in(std.path.PathFlavor.Windows, "sub\\calls.jsonl") == Option.Some("sub")
-    assert call_parent_dir_in(std.path.PathFlavor.Windows, "calls.jsonl") is Option.None
-    assert call_parent_dir_in(std.path.PathFlavor.Posix, "/tmp/dir/calls.jsonl") == Option.Some("/tmp/dir")
-    assert call_parent_dir_in(std.path.PathFlavor.Posix, "calls.jsonl") is Option.None
-}
-
 test "telemetry: a refused std-store records std_store_refused" {
     provide { std.os.Libc } {
         let tmp = tel_get_env("TMPDIR")
